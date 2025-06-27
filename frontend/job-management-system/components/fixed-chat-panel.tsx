@@ -1,0 +1,479 @@
+"use client"
+
+import type React from "react"
+import { useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
+import { Send, Paperclip, FileText, HelpCircle, TrendingUp, Target, Lightbulb, Sparkles, X, Plus, Clock } from "lucide-react"
+import type { JobFile, JobFolder } from "@/types/job"
+
+interface FixedChatPanelProps {
+  draggedItems: { type: "jobs" | "folder"; jobs: JobFile[]; folder?: JobFolder } | null
+  onDragEnd: () => void
+  allJobs: JobFile[]
+  currentJobs: JobFile[]
+  analysisState: {
+    mode: "global" | "job" | "folder"
+    jobs: JobFile[]
+    folders?: JobFolder[]
+  } | null
+  onAnalysisStateChange: (
+    state: {
+      mode: "global" | "job" | "folder"
+      jobs: JobFile[]
+      folders?: JobFolder[]
+    } | null,
+  ) => void
+}
+
+interface Message {
+  id: string
+  type: "user" | "assistant"
+  content: string
+  timestamp: Date
+  mode: "global" | "job" | "folder"
+  jobInfo?: JobFile[]
+  folderInfo?: JobFolder
+}
+
+export function FixedChatPanel({
+  draggedItems,
+  onDragEnd,
+  allJobs,
+  currentJobs,
+  analysisState,
+  onAnalysisStateChange,
+}: FixedChatPanelProps) {
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      id: "1",
+      type: "assistant",
+      content:
+        "你好！我是你的智能求职助手。你可以：\n\n• 拖拽岗位到这里进行单独分析\n• 拖拽文件夹进行批量分析\n• 直接提问进行全局分析\n\n有什么我可以帮助你的吗？",
+      timestamp: new Date(),
+      mode: "global",
+    },
+  ])
+  const [inputValue, setInputValue] = useState("")
+  const [isDragOver, setIsDragOver] = useState(false)
+
+  const currentMode = analysisState?.mode || "global"
+  const analysisJobs = analysisState?.jobs || []
+  const analysisFolders = analysisState?.folders || []
+  const mainFolder = analysisFolders[0] || null
+
+  // 处理拖拽 - 整个面板都可以接收拖拽
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault()
+    setIsDragOver(true)
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault()
+    // 只有当鼠标真正离开整个面板时才取消高亮
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = e.clientX
+    const y = e.clientY
+
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+      setIsDragOver(false)
+    }
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    setIsDragOver(false)
+
+    if (draggedItems) {
+      if (draggedItems.type === "jobs") {
+        // 岗位分析叠加逻辑保持不变
+        if (currentMode === "job") {
+          const existingJobIds = new Set(analysisJobs.map((job) => job.id))
+          const newJobsToAdd = draggedItems.jobs.filter((job) => !existingJobIds.has(job.id))
+
+          if (newJobsToAdd.length > 0) {
+            const updatedJobs = [...analysisJobs, ...newJobsToAdd]
+            const newState = {
+              mode: "job" as const,
+              jobs: updatedJobs,
+            }
+            onAnalysisStateChange(newState)
+          }
+        } else {
+          // 切换到岗位分析模式（无自动消息）
+          const existingJobIds = new Set(analysisJobs.map((job) => job.id))
+          const newJobsToAdd = draggedItems.jobs.filter((job) => !existingJobIds.has(job.id))
+          const updatedJobs = [...analysisJobs, ...newJobsToAdd]
+          const newState = {
+            mode: "job" as const,
+            jobs: updatedJobs,
+          }
+          onAnalysisStateChange(newState)
+        }
+      } else if (draggedItems.type === "folder" && draggedItems.folder) {
+        // 文件夹分析叠加逻辑
+        if (currentMode === "folder") {
+          // 合并文件夹和岗位，彻底去重
+          const folderMap = new Map(analysisFolders.map(f => [f.id, f]))
+          folderMap.set(draggedItems.folder.id, draggedItems.folder)
+          const newFolders = Array.from(folderMap.values())
+          const existingJobIds = new Set(analysisJobs.map((job) => job.id))
+          const newJobsToAdd = draggedItems.jobs.filter((job) => !existingJobIds.has(job.id))
+          const updatedJobs = [...analysisJobs, ...newJobsToAdd]
+          const newState = {
+            mode: "folder" as const,
+            jobs: updatedJobs,
+            folders: newFolders,
+          }
+          onAnalysisStateChange(newState)
+        } else {
+          // 切换到文件夹分析模式（无自动消息），保证 folders 唯一
+          const uniqueFolders = [draggedItems.folder]
+          onAnalysisStateChange({
+            mode: "folder" as const,
+            jobs: draggedItems.jobs,
+            folders: uniqueFolders,
+          })
+        }
+      }
+      onDragEnd()
+    }
+  }
+
+  const quickActions = {
+    global: [
+      { icon: TrendingUp, text: "求职进展", action: "请分析我目前的求职进展" },
+      { icon: Target, text: "推荐岗位", action: "推荐最匹配的岗位" },
+      { icon: Lightbulb, text: "优化策略", action: "给出求职优化建议" },
+    ],
+    job: [
+      { icon: FileText, text: "简历匹配", action: "分析简历匹配度" },
+      { icon: HelpCircle, text: "面试问题", action: "生成面试问题" },
+      { icon: Sparkles, text: "面试建议", action: "提供面试建议" },
+    ],
+    folder: [
+      { icon: TrendingUp, text: "进展分析", action: "分析这个分类的求职进展" },
+      { icon: Target, text: "岗位对比", action: "对比分析各个岗位" },
+      { icon: Lightbulb, text: "策略建议", action: "针对这个分类给出建议" },
+    ],
+  }
+
+  const sendMessage = (content: string) => {
+    if (!content.trim()) return
+
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      type: "user",
+      content: content.trim(),
+      timestamp: new Date(),
+      mode: currentMode,
+      jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
+      folderInfo: mainFolder || undefined,
+    }
+
+    setMessages((prev) => [...prev, userMessage])
+    setInputValue("")
+
+    // 模拟AI回复
+    setTimeout(() => {
+      let responseContent = ""
+      if (currentMode === "job") {
+        const jobNames = analysisJobs.map((job) => `${job.company}-${job.position}`).join(", ")
+        responseContent = `基于岗位：${jobNames}，我来为你分析："${content.trim()}"`
+      } else if (currentMode === "folder") {
+        responseContent = `基于${mainFolder?.name}分类的${analysisJobs.length}个岗位，我来为你分析："${content.trim()}"`
+      } else {
+        responseContent = `基于你的所有求职数据，我来为你分析："${content.trim()}"`
+      }
+
+      const aiMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        type: "assistant",
+        content: responseContent,
+        timestamp: new Date(),
+        mode: currentMode,
+        jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
+        folderInfo: mainFolder || undefined,
+      }
+      setMessages((prev) => [...prev, aiMessage])
+    }, 1000)
+  }
+
+  // 新对话功能
+  const welcomeMessage: Message = {
+    id: Date.now().toString(),
+    type: "assistant",
+    content:
+      "你好！我是你的智能求职助手。你可以：\n\n• 拖拽岗位到这里进行单独分析\n• 拖拽文件夹进行批量分析\n• 直接提问进行全局分析\n\n有什么我可以帮助你的吗？",
+    timestamp: new Date(),
+    mode: "global",
+  }
+
+  const handleNewChat = () => {
+    setMessages([welcomeMessage])
+    onAnalysisStateChange(null)
+  }
+
+  const handleHistoryClick = () => {
+    // 预留：弹出历史对话列表
+    alert("历史对话功能开发中...")
+  }
+
+  const switchToGlobalMode = () => {
+    onAnalysisStateChange(null)
+  }
+
+  const removeJob = (jobId: string) => {
+    if (!analysisState) return
+
+    const updatedJobs = analysisJobs.filter((job) => job.id !== jobId)
+    if (updatedJobs.length === 0) {
+      switchToGlobalMode()
+    } else {
+      onAnalysisStateChange({
+        ...analysisState,
+        jobs: updatedJobs,
+      })
+    }
+  }
+
+  const removeFolder = (folderId: string) => {
+    if (!analysisState || !analysisFolders.length) return
+    // 移除该文件夹
+    const updatedFolders = analysisFolders.filter((f) => f.id !== folderId)
+    // 移除属于该文件夹的岗位（假设岗位有 folderId 字段，若没有需根据你的数据结构调整）
+    const updatedJobs = analysisJobs.filter((job) => job.folderId !== folderId)
+    if (updatedFolders.length === 0) {
+      switchToGlobalMode()
+    } else {
+      onAnalysisStateChange({
+        ...analysisState,
+        jobs: updatedJobs,
+        folders: updatedFolders,
+      })
+    }
+  }
+
+  const getModeInfo = () => {
+    if (currentMode === "global") {
+      return { badge: "全局分析", color: "bg-blue-100 text-blue-800" }
+    } else if (currentMode === "folder") {
+      return { badge: "文件夹分析", color: "bg-purple-100 text-purple-800" }
+    } else {
+      return { badge: "岗位分析", color: "bg-green-100 text-green-800" }
+    }
+  }
+
+  const modeInfo = getModeInfo()
+
+  return (
+    <div
+      className={`fixed right-0 top-16 bottom-0 w-96 bg-white border-l border-gray-200 flex flex-col z-30 transition-all duration-200 ${
+        isDragOver ? "bg-blue-50 border-l-blue-300" : ""
+      }`}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* 拖拽提示覆盖层 */}
+      {isDragOver && (
+        <div className="absolute inset-0 bg-blue-100 bg-opacity-80 flex items-center justify-center z-50 pointer-events-none">
+          <div className="text-center">
+            <div className="w-16 h-16 bg-blue-500 rounded-full flex items-center justify-center mx-auto mb-4">
+              {currentMode === "job" ? (
+                <Plus className="w-8 h-8 text-white" />
+              ) : (
+                <Target className="w-8 h-8 text-white" />
+              )}
+            </div>
+            <p className="text-lg font-semibold text-blue-700">
+              {currentMode === "job" ? "添加到当前分析" : "开始分析"}
+            </p>
+            <p className="text-sm text-blue-600">{currentMode === "job" ? "将与现有岗位一起分析" : "松开以开始分析"}</p>
+          </div>
+        </div>
+      )}
+
+      {/* 头部 */}
+      <div className="p-4 border-b border-gray-200">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center space-x-2">
+            <h3 className="font-semibold text-gray-900">智能助手</h3>
+            <Badge className={modeInfo.color}>{modeInfo.badge}</Badge>
+          </div>
+          <div className="flex items-center space-x-2">
+            <Button variant="ghost" size="icon" onClick={handleNewChat} title="新对话">
+              <Plus className="w-5 h-5" />
+            </Button>
+            <Button variant="ghost" size="icon" onClick={handleHistoryClick} title="历史对话">
+              <Clock className="w-5 h-5" />
+            </Button>
+            {currentMode !== "global" && (
+              <Button variant="ghost" size="sm" onClick={switchToGlobalMode}>
+                切换到全局
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* 拖拽区域 - 只在全局模式下显示 */}
+        {/* {currentMode === "global" && (
+          <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg">
+            <div className="text-center">
+              <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-2">
+                <Target className="w-6 h-6 text-gray-400" />
+              </div>
+              <p className="text-sm text-gray-600">拖拽岗位或文件夹到这里</p>
+            </div>
+          </div>
+        )} */}
+
+        {/* 当前分析对象信息 - 调整布局 */}
+        {currentMode !== "global" && (
+          <div className="mt-2 flex flex-wrap gap-2 items-center">
+            {currentMode === "folder" && analysisFolders.length > 0 ? (
+              <div className="flex flex-wrap gap-2 items-center">
+                {/* 文件夹 badge 支持自动换行，每个可单独移除 */}
+                {analysisFolders.map((folder) => (
+                  <Badge
+                    key={folder.id}
+                    variant="outline"
+                    className="text-xs bg-purple-50 text-purple-700 border-purple-200 whitespace-nowrap flex items-center pr-1"
+                  >
+                    <span className="truncate max-w-[90px]">📁 {folder.name}</span>
+                    <button
+                      onClick={() => removeFolder(folder.id)}
+                      className="hover:bg-purple-200 rounded-full p-0.5 ml-1"
+                      title="移除该文件夹"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </Badge>
+                ))}
+                <span className="text-xs text-gray-500 ml-2">共{analysisJobs.length}岗位</span>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+                  <span>拖拽更多岗位到此面板可叠加分析</span>
+                </div>
+                <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                  {analysisJobs.map((job) => (
+                    <Badge
+                      key={job.id}
+                      variant="outline"
+                      className="text-xs bg-green-50 text-green-700 border-green-200 px-2 py-0.5 flex items-center space-x-1 max-w-32"
+                    >
+                      <span className="truncate">
+                        {job.company}-{job.position}
+                      </span>
+                      <button onClick={() => removeJob(job.id)} className="hover:bg-green-200 rounded-full p-0.5 ml-1">
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+      </div>
+
+      {/* 消息列表 */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {messages.map((message) => (
+          <div key={message.id} className={`flex ${message.type === "user" ? "justify-end" : "justify-start"}`}>
+            <div
+              className={`max-w-[85%] rounded-lg p-3 ${
+                message.type === "user"
+                  ? message.mode === "job"
+                    ? "bg-green-500 text-white"
+                    : message.mode === "folder"
+                      ? "bg-purple-500 text-white"
+                      : "bg-blue-500 text-white"
+                  : "bg-gray-100 text-gray-900"
+              }`}
+            >
+              {message.type === "assistant" && (
+                <div className="flex items-center space-x-2 mb-1">
+                  <Badge
+                    variant="outline"
+                    className={`text-xs ${
+                      message.mode === "job"
+                        ? "border-green-300 text-green-700"
+                        : message.mode === "folder"
+                          ? "border-purple-300 text-purple-700"
+                          : "border-blue-300 text-blue-700"
+                    }`}
+                  >
+                    {message.mode === "job" ? "岗位分析" : message.mode === "folder" ? "文件夹分析" : "全局分析"}
+                  </Badge>
+                </div>
+              )}
+              <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+              <p
+                className={`text-xs mt-1 ${
+                  message.type === "user"
+                    ? message.mode === "job"
+                      ? "text-green-100"
+                      : message.mode === "folder"
+                        ? "text-purple-100"
+                        : "text-blue-100"
+                    : "text-gray-500"
+                }`}
+              >
+                {message.timestamp.toLocaleTimeString()}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* 输入框和快捷操作 */}
+      <div className="p-4 border-t border-gray-200 space-y-3">
+        {/* 快捷操作 - 横向排列 */}
+        <div className="flex space-x-2 overflow-x-auto">
+          {quickActions[currentMode].map((action, index) => (
+            <Button
+              key={index}
+              variant="outline"
+              size="sm"
+              className="flex-shrink-0 text-xs px-3 py-1"
+              onClick={() => sendMessage(action.action)}
+            >
+              <action.icon className="w-3 h-3 mr-1" />
+              {action.text}
+            </Button>
+          ))}
+        </div>
+
+        {/* 输入框 */}
+        <div className="flex space-x-2">
+          <div className="flex-1 relative">
+            <Input
+              placeholder={
+                currentMode === "job"
+                  ? "询问岗位相关问题..."
+                  : currentMode === "folder"
+                    ? "询问文件夹分析问题..."
+                    : "询问全局分析问题..."
+              }
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              onKeyPress={(e) => e.key === "Enter" && sendMessage(inputValue)}
+              className="pr-10"
+            />
+            <Button variant="ghost" size="sm" className="absolute right-1 top-1/2 transform -translate-y-1/2">
+              <Paperclip className="w-4 h-4" />
+            </Button>
+          </div>
+          <Button onClick={() => sendMessage(inputValue)}>
+            <Send className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
