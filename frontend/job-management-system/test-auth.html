@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>认证功能测试</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .success { color: green; }
+        .error { color: red; }
+        .info { color: blue; }
+        button {
+            margin: 5px;
+            padding: 8px 16px;
+            cursor: pointer;
+        }
+        input {
+            margin: 5px;
+            padding: 5px;
+            width: 200px;
+        }
+    </style>
+</head>
+<body>
+    <h1>认证功能测试</h1>
+    
+    <div class="test-section">
+        <h3>1. 检查本地存储</h3>
+        <button onclick="checkLocalStorage()">检查localStorage</button>
+        <div id="localStorage-status"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>2. 用户注册</h3>
+        <input type="text" id="reg-username" placeholder="用户名" value="testuser">
+        <input type="email" id="reg-email" placeholder="邮箱" value="test@example.com">
+        <input type="text" id="reg-phone" placeholder="手机号" value="13800138000">
+        <input type="password" id="reg-password" placeholder="密码" value="testpass123">
+        <input type="password" id="reg-confirm" placeholder="确认密码" value="testpass123">
+        <br>
+        <button onclick="register()">注册</button>
+        <div id="register-status"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>3. 用户登录</h3>
+        <input type="email" id="login-email" placeholder="邮箱" value="test@example.com">
+        <input type="password" id="login-password" placeholder="密码" value="testpass123">
+        <br>
+        <button onclick="login()">登录</button>
+        <div id="login-status"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>4. 获取用户信息</h3>
+        <button onclick="getCurrentUser()">获取当前用户</button>
+        <div id="user-status"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>5. 用户登出</h3>
+        <button onclick="logout()">登出</button>
+        <div id="logout-status"></div>
+    </div>
+
+    <div class="test-section">
+        <h3>6. 页面刷新测试</h3>
+        <button onclick="location.reload()">刷新页面</button>
+        <p class="info">刷新页面后，如果token有效，应该自动恢复登录状态</p>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://localhost:8000/api/v1';
+
+        async function apiRequest(endpoint, options = {}) {
+            const url = `${API_BASE_URL}${endpoint}`;
+            const token = localStorage.getItem('token');
+            
+            const config = {
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token && { 'Authorization': `Bearer ${token}` }),
+                    ...options.headers,
+                },
+                ...options,
+            };
+
+            try {
+                const response = await fetch(url, config);
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || `HTTP error! status: ${response.status}`);
+                }
+
+                return data;
+            } catch (error) {
+                console.error('API request failed:', error);
+                throw error;
+            }
+        }
+
+        function checkLocalStorage() {
+            const token = localStorage.getItem('token');
+            const user = localStorage.getItem('user');
+            const status = document.getElementById('localStorage-status');
+            
+            if (token && user) {
+                status.innerHTML = `<span class="success">✓ Token和用户信息存在</span><br>
+                                  <strong>Token:</strong> ${token.substring(0, 20)}...<br>
+                                  <strong>User:</strong> ${user}`;
+            } else if (token) {
+                status.innerHTML = `<span class="error">⚠ 只有token，缺少用户信息</span>`;
+            } else if (user) {
+                status.innerHTML = `<span class="error">⚠ 只有用户信息，缺少token</span>`;
+            } else {
+                status.innerHTML = `<span class="info">ℹ 没有认证信息</span>`;
+            }
+        }
+
+        async function register() {
+            const status = document.getElementById('register-status');
+            status.innerHTML = '<span class="info">注册中...</span>';
+            
+            try {
+                const userData = {
+                    username: document.getElementById('reg-username').value,
+                    email: document.getElementById('reg-email').value,
+                    phone: document.getElementById('reg-phone').value,
+                    password: document.getElementById('reg-password').value,
+                    confirm_password: document.getElementById('reg-confirm').value
+                };
+
+                const data = await apiRequest('/auth/register', {
+                    method: 'POST',
+                    body: JSON.stringify(userData),
+                });
+
+                status.innerHTML = `<span class="success">✓ 注册成功: ${data.username}</span>`;
+            } catch (error) {
+                status.innerHTML = `<span class="error">✗ 注册失败: ${error.message}</span>`;
+            }
+        }
+
+        async function login() {
+            const status = document.getElementById('login-status');
+            status.innerHTML = '<span class="info">登录中...</span>';
+            
+            try {
+                const credentials = {
+                    email: document.getElementById('login-email').value,
+                    password: document.getElementById('login-password').value
+                };
+
+                const data = await apiRequest('/auth/login', {
+                    method: 'POST',
+                    body: JSON.stringify(credentials),
+                });
+
+                // 保存到localStorage
+                localStorage.setItem('token', data.access_token);
+                localStorage.setItem('user', JSON.stringify(data.user));
+
+                status.innerHTML = `<span class="success">✓ 登录成功: ${data.user.username}</span>`;
+            } catch (error) {
+                status.innerHTML = `<span class="error">✗ 登录失败: ${error.message}</span>`;
+            }
+        }
+
+        async function getCurrentUser() {
+            const status = document.getElementById('user-status');
+            status.innerHTML = '<span class="info">获取用户信息中...</span>';
+            
+            try {
+                const user = await apiRequest('/auth/me');
+                status.innerHTML = `<span class="success">✓ 用户信息: ${JSON.stringify(user, null, 2)}</span>`;
+            } catch (error) {
+                status.innerHTML = `<span class="error">✗ 获取用户信息失败: ${error.message}</span>`;
+            }
+        }
+
+        async function logout() {
+            const status = document.getElementById('logout-status');
+            status.innerHTML = '<span class="info">登出中...</span>';
+            
+            try {
+                await apiRequest('/auth/logout', {
+                    method: 'POST',
+                });
+                
+                // 清除localStorage
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                
+                status.innerHTML = `<span class="success">✓ 登出成功</span>`;
+            } catch (error) {
+                status.innerHTML = `<span class="error">✗ 登出失败: ${error.message}</span>`;
+            }
+        }
+
+        // 页面加载时检查localStorage
+        window.onload = function() {
+            checkLocalStorage();
+        };
+    </script>
+</body>
+</html> 

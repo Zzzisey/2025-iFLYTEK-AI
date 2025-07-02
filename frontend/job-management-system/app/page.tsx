@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Sidebar } from "@/components/sidebar"
 import { MainContent } from "@/components/main-content"
 import { FixedChatPanel } from "@/components/fixed-chat-panel"
@@ -10,122 +10,25 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { User, Bell, X, LogOut } from "lucide-react"
 import type { JobFolder, JobFile } from "@/types/job"
+import { useAuth } from "@/hooks/use-auth"
+import { getFolders, getJobs, updateJob as updateJobAPI } from "@/lib/api"
+import { useSearchParams, useRouter, usePathname } from "next/navigation"
 
-// 模拟数据
-const mockFolders: JobFolder[] = [
-  {
-    id: "1",
-    name: "前端开发",
-    jobCount: 12,
-    averageSalary: "15-25K",
-    status: "active",
-    createdAt: new Date("2024-01-15"),
-  },
-  {
-    id: "2",
-    name: "产品经理",
-    jobCount: 8,
-    averageSalary: "20-30K",
-    status: "active",
-    createdAt: new Date("2024-01-10"),
-  },
-  {
-    id: "3",
-    name: "UI设计师",
-    jobCount: 5,
-    averageSalary: "12-20K",
-    status: "archived",
-    createdAt: new Date("2024-01-05"),
-  },
-]
-
-const mockJobs: JobFile[] = [
-  {
-    id: "1",
-    folderId: "1",
-    company: "字节跳动",
-    position: "高级前端工程师",
-    level: "高级",
-    city: "北京",
-    salary: "20-35K",
-    education: "本科及以上",
-    skills: ["React", "TypeScript", "Node.js"],
-    benefits: ["五险一金", "年终奖", "股票期权"],
-    tags: ["大厂", "技术驱动", "成长空间大"],
-    status: "一面",
-    description: "负责字节跳动核心产品的前端开发工作...",
-    requirements: "3年以上前端开发经验，熟练掌握React生态...",
-    notes: "HR很nice，团队氛围不错，值得重点关注",
-    createdAt: new Date("2024-01-20"),
-    updatedAt: new Date("2024-01-22"),
-  },
-  {
-    id: "2",
-    folderId: "1",
-    company: "腾讯",
-    position: "前端开发工程师",
-    level: "中级",
-    city: "深圳",
-    salary: "18-28K",
-    education: "本科及以上",
-    skills: ["Vue", "JavaScript", "Webpack"],
-    benefits: ["五险一金", "餐补", "交通补助"],
-    tags: ["稳定", "福利好"],
-    status: "待申请",
-    description: "参与腾讯产品的前端架构设计和开发...",
-    requirements: "2年以上前端开发经验，熟悉Vue框架...",
-    notes: "需要准备Vue相关的技术问题",
-    createdAt: new Date("2024-01-18"),
-    updatedAt: new Date("2024-01-18"),
-  },
-  {
-    id: "3",
-    folderId: "1",
-    company: "阿里巴巴",
-    position: "资深前端开发",
-    level: "资深",
-    city: "杭州",
-    salary: "25-40K",
-    education: "本科及以上",
-    skills: ["React", "Node.js", "TypeScript", "NestJS"],
-    benefits: ["六险一金", "带薪年假", "年度体检"],
-    tags: ["电商", "高并发", "团队协作"],
-    status: "已投递",
-    description: "负责阿里巴巴核心业务的前端架构与开发。",
-    requirements: "5年以上前端开发经验，精通React，有大型项目经验。",
-    notes: "面试官很专业，对技术深度要求高。",
-    createdAt: new Date("2024-01-25"),
-    updatedAt: new Date("2024-01-26"),
-  },
-  {
-    id: "4",
-    folderId: "2",
-    company: "美团",
-    position: "高级产品经理",
-    level: "高级",
-    city: "北京",
-    salary: "22-38K",
-    education: "本科及以上",
-    skills: ["产品设计", "数据分析", "用户研究"],
-    benefits: ["五险一金", "餐补", "期权激励"],
-    tags: ["O2O", "本地生活", "用户增长"],
-    status: "二面",
-    description: "负责美团核心产品线的产品规划与迭代。",
-    requirements: "3年以上产品经理经验，有独立负责产品经验。",
-    notes: "需要准备用户增长和商业模式相关问题。",
-    createdAt: new Date("2024-01-20"),
-    updatedAt: new Date("2024-01-23"),
-  },
-]
-
-export default function JobManagementSystem() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
-  const [user, setUser] = useState<{ username: string; email: string; phone: string } | null>(null)
-  const [selectedFolder, setSelectedFolder] = useState<string | null>("1")
-  const [selectedJob, setSelectedJob] = useState<string | null>(null)
+export default function JobManagementSystem({ initialSelectedFolder }: { initialSelectedFolder?: number } = {}) {
+  const { isLoggedIn, user, isLoading, logout, updateUser } = useAuth()
+  
+  // 添加调试信息
+  console.log('当前认证状态:', { isLoggedIn, user, isLoading })
+  
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  
+  const [selectedFolder, setSelectedFolder] = useState<number | null>(initialSelectedFolder ?? null)
+  const [selectedJob, setSelectedJob] = useState<number | null>(null)
   const [showProfile, setShowProfile] = useState(false)
-  const [folders] = useState<JobFolder[]>(mockFolders)
-  const [jobs, setJobs] = useState<JobFile[]>(mockJobs)
+  const [folders, setFolders] = useState<JobFolder[]>([])
+  const [jobs, setJobs] = useState<JobFile[]>([])
   const [draggedItems, setDraggedItems] = useState<{
     type: "jobs" | "folder"
     jobs: JobFile[]
@@ -137,24 +40,38 @@ export default function JobManagementSystem() {
     folder?: JobFolder
   } | null>(null)
 
-  const currentJobs = selectedFolder ? jobs.filter((job) => job.folderId === selectedFolder) : []
+  const currentJobs = selectedFolder ? jobs.filter((job) => job.folder_id === selectedFolder) : []
   const selectedJobData: JobFile | null = selectedJob ? jobs.find((job) => job.id === selectedJob) || null : null
 
-  const updateJob = (jobId: string, updates: Partial<JobFile>) => {
-    setJobs(jobs.map((job) => (job.id === jobId ? { ...job, ...updates, updatedAt: new Date() } : job)))
+  const updateJob = async (jobId: number, updates: Partial<JobFile>) => {
+    await updateJobAPI(String(jobId), updates)
+    const [folders, jobs] = await Promise.all([getFolders(), getJobs()])
+    setFolders(folders)
+    setJobs(jobs)
   }
 
-  const handleLogin = (userData: { username: string; email: string; phone: string }) => {
-    setUser(userData)
-    setIsLoggedIn(true)
+  // 新增岗位后刷新 folders 和 jobs
+  const handleJobAdded = async () => {
+    const [folders, jobs] = await Promise.all([getFolders(), getJobs()])
+    setFolders(folders)
+    setJobs(jobs)
   }
 
-  const handleLogout = () => {
-    setIsLoggedIn(false)
-    setUser(null)
-    setSelectedFolder(null)
-    setSelectedJob(null)
-    setAnalysisState(null)
+  const handleLogout = async () => {
+    try {
+      console.log('开始处理登出...')
+      await logout()
+      console.log('登出成功，清除本地状态')
+      setSelectedFolder(null)
+      setSelectedJob(null)
+      setAnalysisState(null)
+    } catch (error) {
+      console.error('登出处理失败:', error)
+      // 即使登出失败，也清除本地状态
+      setSelectedFolder(null)
+      setSelectedJob(null)
+      setAnalysisState(null)
+    }
   }
 
   // 仅设置被拖拽的项，不立即更新分析状态
@@ -167,9 +84,41 @@ export default function JobManagementSystem() {
     setDraggedItems(null)
   }
 
+  useEffect(() => {
+    if (isLoggedIn) {
+      // 只有登录后才拉取文件夹和岗位数据
+      getFolders().then(setFolders)
+      getJobs().then(setJobs)
+    } else {
+      setFolders([])
+      setJobs([])
+    }
+  }, [isLoggedIn])
+
+  // 监听URL参数变化，自动同步selectedFolder
+  useEffect(() => {
+    const folderParam = searchParams.get("folder")
+    if (folderParam && Number(folderParam) !== selectedFolder) {
+      setSelectedFolder(Number(folderParam))
+      setSelectedJob(null) // 切换文件夹时自动关闭岗位详情
+    }
+  }, [searchParams])
+
+  // 显示加载状态
+  if (isLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">正在加载...</p>
+        </div>
+      </div>
+    )
+  }
+
   // 如果未登录，显示登录页面
   if (!isLoggedIn) {
-    return <LoginPage onLogin={handleLogin} />
+    return <LoginPage />
   }
 
   return (
@@ -179,8 +128,6 @@ export default function JobManagementSystem() {
         <div className="flex items-center justify-between h-full px-6">
           <div className="flex items-center space-x-4">
             <h1 className="text-xl font-semibold text-gray-900">求职工作簿</h1>
-
-            {/* 分析状态显示已移除 */}
           </div>
 
           <div className="flex items-center space-x-3">
@@ -205,10 +152,25 @@ export default function JobManagementSystem() {
           <Sidebar
             folders={folders}
             selectedFolder={selectedFolder}
-            onSelectFolder={setSelectedFolder}
+            onSelectFolder={(id: number | null) => {
+              setSelectedFolder(id)
+              // URL参数同步（shallow push）
+              const params = new URLSearchParams(searchParams.toString())
+              if (id) {
+                params.set("folder", String(id))
+              } else {
+                params.delete("folder")
+              }
+              router.push(`${pathname}?${params.toString()}`, { scroll: false })
+            }}
             onFolderDragStart={(folder) => {
-              const jobsInFolder = jobs.filter((job) => job.folderId === folder.id)
+              const jobsInFolder = jobs.filter((job) => job.folder_id === folder.id)
               handleDragStart({ type: "folder", jobs: jobsInFolder, folder })
+            }}
+            onCreateFolder={async () => {
+              // 新建后刷新文件夹列表
+              const updated = await getFolders()
+              setFolders(updated)
             }}
           />
         </div>
@@ -223,7 +185,10 @@ export default function JobManagementSystem() {
             onUpdateJob={updateJob}
             selectedFolder={selectedFolder}
             folders={folders}
-            onDragStart={handleDragStart} // 传递给 MainContent
+            setFolders={setFolders}
+            setJobs={setJobs}
+            onDragStart={handleDragStart}
+            onJobAdded={handleJobAdded}
           />
         </div>
 
@@ -240,7 +205,7 @@ export default function JobManagementSystem() {
 
       {/* 个人中心 */}
       {showProfile && user && (
-        <ProfileCenter user={user} onClose={() => setShowProfile(false)} onUpdateUser={setUser} />
+        <ProfileCenter user={user} onClose={() => setShowProfile(false)} />
       )}
     </div>
   )

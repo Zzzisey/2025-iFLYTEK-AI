@@ -9,12 +9,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Eye, EyeOff, Briefcase } from "lucide-react"
+import { useAuth } from "@/hooks/use-auth"
+import { useRouter } from "next/navigation"
 
-interface LoginPageProps {
-  onLogin: (user: { username: string; email: string; phone: string }) => void
-}
-
-export function LoginPage({ onLogin }: LoginPageProps) {
+export function LoginPage() {
+  const { login, register } = useAuth()
+  const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
   const [loginForm, setLoginForm] = useState({
     email: "",
@@ -28,42 +28,49 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     confirmPassword: "",
   })
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState("")
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
+    setError("")
 
-    // 模拟登录请求
-    setTimeout(() => {
-      setIsLoading(false)
-      // 模拟登录成功
-      onLogin({
-        username: "张三",
-        email: loginForm.email,
-        phone: "138****8888",
-      })
-    }, 1000)
+    const result = await login(loginForm.email, loginForm.password)
+    
+    if (result.success) {
+      router.push("/")
+    } else {
+      setError(result.error || '登录失败，请稍后重试')
+    }
+    
+    setIsLoading(false)
   }
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
     if (registerForm.password !== registerForm.confirmPassword) {
-      alert("密码不一致")
+      setError("密码不一致")
       return
     }
 
     setIsLoading(true)
+    setError("")
 
-    // 模拟注册请求
-    setTimeout(() => {
-      setIsLoading(false)
-      // 注册成功后自动登录
-      onLogin({
-        username: registerForm.username,
-        email: registerForm.email,
-        phone: registerForm.phone,
-      })
-    }, 1000)
+    const result = await register({
+      username: registerForm.username,
+      email: registerForm.email,
+      phone: registerForm.phone,
+      password: registerForm.password,
+      confirm_password: registerForm.confirmPassword,
+    })
+
+    if (result.success) {
+      router.push("/")
+    } else {
+      setError(result.error || '注册失败，请稍后重试')
+    }
+    
+    setIsLoading(false)
   }
 
   return (
@@ -83,6 +90,13 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             <CardTitle className="text-center">欢迎使用</CardTitle>
           </CardHeader>
           <CardContent>
+            {/* 错误信息显示 */}
+            {error && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md">
+                <p className="text-red-600 text-sm">{error}</p>
+              </div>
+            )}
+
             <Tabs defaultValue="login" className="w-full">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="login">登录</TabsTrigger>

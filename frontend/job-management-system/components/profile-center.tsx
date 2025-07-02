@@ -1,18 +1,17 @@
 "use client"
 
-import type React from "react"
-
-import { useState } from "react"
+import React, { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { X, Upload, FileText, User, Trash2, Download, Eye } from "lucide-react"
+import { getProfile, updateProfile, getResumes, uploadResume, uploadResumeWithProgress, deleteResume, downloadResume } from "@/lib/api"
+import { useAuth } from "@/hooks/use-auth"
 
 interface ProfileCenterProps {
   user: { username: string; email: string; phone: string }
   onClose: () => void
-  onUpdateUser: (user: { username: string; email: string; phone: string }) => void
 }
 
 interface Resume {
@@ -21,55 +20,151 @@ interface Resume {
   uploadTime: Date
   size: string
   type: string
+  url?: string
+  deleting?: boolean
 }
 
-export function ProfileCenter({ user, onClose, onUpdateUser }: ProfileCenterProps) {
+export function ProfileCenter({ user, onClose }: ProfileCenterProps) {
+  const { updateUser } = useAuth()
   const [profile, setProfile] = useState({
-    username: user.username,
-    email: user.email,
-    phone: user.phone,
+    username: user?.username || "",
+    email: user?.email || "",
+    phone: user?.phone || "",
   })
+  const [resumes, setResumes] = useState<Resume[]>([])
+  const [loading, setLoading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
 
-  const [resumes, setResumes] = useState<Resume[]>([
-    {
-      id: "1",
-      name: "张三_前端开发工程师_简历.pdf",
-      uploadTime: new Date("2024-01-20"),
-      size: "2.3 MB",
-      type: "pdf",
-    },
-    {
-      id: "2",
-      name: "张三_产品经理_简历.docx",
-      uploadTime: new Date("2024-01-15"),
-      size: "1.8 MB",
-      type: "docx",
-    },
-  ])
+  useEffect(() => {
+    async function fetchData() {
+      setLoading(true)
+      try {
+        const profileData = await getProfile()
+        setProfile({
+          username: profileData.username,
+          email: profileData.email,
+          phone: profileData.phone,
+        })
+      } catch (e) {
+        setError("获取用户信息失败")
+      }
+      try {
+        const resumesData = await getResumes()
+        setResumes(resumesData.map((r: any) => ({
+          id: r.id,
+          name: r.resume_name,
+          uploadTime: new Date(r.created_at),
+          size: r.size || "-",
+          type: r.resume_name.split('.').pop() || "unknown",
+          url: r.resume_url,
+        })))
+      } catch (e) {
+        setError("获取简历列表失败")
+      }
+      setLoading(false)
+    }
+    fetchData()
+  }, [])
 
-  const handleSave = () => {
-    onUpdateUser(profile)
-    onClose()
-  }
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files) {
-      Array.from(files).forEach((file) => {
-        const newResume: Resume = {
-          id: Date.now().toString() + Math.random().toString(),
-          name: file.name,
-          uploadTime: new Date(),
-          size: (file.size / 1024 / 1024).toFixed(1) + " MB",
-          type: file.name.split(".").pop() || "unknown",
-        }
-        setResumes((prev) => [...prev, newResume])
-      })
+  const handleSave = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      const res = await updateProfile(profile)
+      if (res && res.detail) setError(res.detail)
+      else updateUser(profile)
+      onClose()
+    } catch (e: any) {
+      setError(e?.message || "保存失败")
+      onClose()
+    } finally {
+      setSaving(false)
     }
   }
 
-  const deleteResume = (id: string) => {
-    setResumes((prev) => prev.filter((resume) => resume.id !== id))
+  const handleCancel = () => {
+    onClose()
+  }
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (files && files.length > 0) {
+      setUploadProgress(0)
+      setUploading(true)
+      setError(null)
+      try {
+        const uploaded = await uploadResumeWithProgress(files, (percent: number) => setUploadProgress(percent)) as any | any[]
+        setUploadProgress(100)
+        let newResumes: Resume[] = []
+        if (Array.isArray(uploaded)) {
+          newResumes = uploaded.map((r: any) => ({
+            id: r.id,
+            name: r.resume_name,
+            uploadTime: new Date(r.created_at),
+            size: r.size ? r.size + 'B' : "-",
+            type: r.resume_name.split('.').pop() || "unknown",
+            url: r.resume_url,
+          }))
+        } else if (uploaded) {
+          newResumes = [{
+            id: uploaded.id,
+            name: uploaded.resume_name,
+            uploadTime: new Date(uploaded.created_at),
+            size: uploaded.size ? uploaded.size + 'B' : "-",
+            type: uploaded.resume_name.split('.').pop() || "unknown",
+            url: uploaded.resume_url,
+          }]
+        }
+        setResumes(prev => [...prev, ...newResumes])
+        setTimeout(() => setUploadProgress(null), 800)
+      } catch (e: any) {
+        setError(e?.detail || e?.message || "上传失败，请重试")
+        setUploadProgress(null)
+        try {
+          const resumesData = await getResumes()
+          setResumes(resumesData.map((r: any) => ({
+            id: r.id,
+            name: r.resume_name,
+            uploadTime: new Date(r.created_at),
+            size: r.size ? r.size + 'B' : "-",
+            type: r.resume_name.split('.').pop() || "unknown",
+            url: r.resume_url,
+          })))
+        } catch {}
+      }
+      setUploading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ""
+    }
+  }
+
+  const deleteResumeHandler = async (id: string) => {
+    setError(null)
+    setResumes(prev => prev.map(r => r.id === id ? { ...r, deleting: true } : r))
+    try {
+      await deleteResume(Number(id))
+      setResumes(prev => prev.filter(r => r.id !== id))
+    } catch (e: any) {
+      setError(e?.detail || e?.message || "删除失败")
+      try {
+        const resumesData = await getResumes()
+        setResumes(resumesData.map((r: any) => ({
+          id: r.id,
+          name: r.resume_name,
+          uploadTime: new Date(r.created_at),
+          size: r.size ? r.size + 'B' : "-",
+          type: r.resume_name.split('.').pop() || "unknown",
+          url: r.resume_url,
+        })))
+      } catch {}
+    }
+  }
+
+  const previewResume = (id: string) => {
+    downloadResume(Number(id))
   }
 
   const getFileIcon = (type: string) => {
@@ -87,6 +182,13 @@ export function ProfileCenter({ user, onClose, onUpdateUser }: ProfileCenterProp
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+        {/* 错误提示 */}
+        {error && (
+          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded relative m-4">
+            {error}
+            <button className="absolute top-1 right-2" onClick={() => setError(null)}><X className="w-4 h-4" /></button>
+          </div>
+        )}
         {/* 头部 */}
         <div className="p-6 border-b border-gray-200">
           <div className="flex items-center justify-between">
@@ -150,26 +252,37 @@ export function ProfileCenter({ user, onClose, onUpdateUser }: ProfileCenterProp
                     onChange={handleFileUpload}
                     className="hidden"
                     id="resume-upload"
+                    ref={fileInputRef}
                   />
-                  <Button asChild variant="outline" size="sm">
+                  <Button asChild variant="outline" size="sm" disabled={loading}>
                     <label htmlFor="resume-upload" className="cursor-pointer">
-                      <Upload className="w-4 h-4 mr-2" />
-                      上传简历
+                      <Upload className="w-4 h-4 mr-2 animate-bounce" />
+                      {uploading ? "上传中..." : "上传简历"}
                     </label>
                   </Button>
                 </div>
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {resumes.length === 0 ? (
+              {uploadProgress !== null && (
+                <div className="w-full bg-gray-200 rounded-full h-2.5 mb-4">
+                  <div className="bg-blue-500 h-2.5 rounded-full transition-all duration-200" style={{ width: `${uploadProgress}%` }}></div>
+                </div>
+              )}
+              {loading ? (
+                <div className="flex flex-col items-center justify-center py-8">
+                  <svg className="animate-spin h-8 w-8 text-gray-400 mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
+                  <span className="text-gray-500">正在加载...</span>
+                </div>
+              ) : resumes.length === 0 ? (
                 <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
                   <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                   <h3 className="text-lg font-medium text-gray-900 mb-2">还没有上传简历</h3>
                   <p className="text-gray-600 mb-4">支持 PDF、Word 格式，可上传多份简历</p>
-                  <Button asChild>
+                  <Button asChild disabled={uploading}>
                     <label htmlFor="resume-upload" className="cursor-pointer">
-                      <Upload className="w-4 h-4 mr-2" />
-                      选择文件
+                      <Upload className="w-4 h-4 mr-2 animate-bounce" />
+                      {uploading ? "上传中..." : "选择文件"}
                     </label>
                   </Button>
                 </div>
@@ -194,46 +307,37 @@ export function ProfileCenter({ user, onClose, onUpdateUser }: ProfileCenterProp
                         </div>
                       </div>
                       <div className="flex space-x-2">
-                        <Button variant="ghost" size="sm" title="预览">
-                          <Eye className="w-4 h-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" title="下载">
+                        <Button variant="ghost" size="sm" title="下载" onClick={() => previewResume(resume.id)}>
                           <Download className="w-4 h-4" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => deleteResume(resume.id)}
+                          onClick={() => deleteResumeHandler(resume.id)}
                           className="text-red-600 hover:text-red-700"
                           title="删除"
+                          disabled={!!resume.deleting}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {resume.deleting ? (
+                            <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
                         </Button>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
-
-              {/* 上传提示 */}
-              <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
-                <h4 className="font-medium text-blue-900 mb-2">简历管理提示</h4>
-                <ul className="text-sm text-blue-700 space-y-1">
-                  <li>• 支持上传多份简历，针对不同岗位使用不同版本</li>
-                  <li>• 支持 PDF、Word 格式，单个文件不超过 10MB</li>
-                  <li>• 建议简历命名格式：姓名_职位_简历.pdf</li>
-                  <li>• 可以随时预览、下载或删除已上传的简历</li>
-                </ul>
-              </div>
             </CardContent>
           </Card>
 
           {/* 操作按钮 */}
           <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" onClick={handleCancel} disabled={saving}>
               取消
             </Button>
-            <Button onClick={handleSave}>保存更改</Button>
+            <Button onClick={handleSave} disabled={saving}>{saving ? "保存中..." : "保存更改"}</Button>
           </div>
         </div>
       </div>

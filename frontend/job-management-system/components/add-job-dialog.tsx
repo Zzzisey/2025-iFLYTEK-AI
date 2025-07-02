@@ -1,49 +1,183 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { X, Upload, FileText, ImageIcon, Sparkles } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
+import { getEnterpriseByName, createEnterprise, createJob, apiRequest } from "@/lib/api"
 
 interface AddJobDialogProps {
   folderId: string
   onClose: () => void
+  onJobAdded?: () => void
 }
 
-export function AddJobDialog({ folderId, onClose }: AddJobDialogProps) {
+// 标签相关API（直接走后端接口）
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+
+async function getTagsByName(name: string) {
+  const token = localStorage.getItem('token');
+  return fetch(`${API_BASE_URL}/tag/?name=${encodeURIComponent(name)}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    }
+  }).then(res => res.json())
+}
+async function createTag(name: string) {
+  const token = localStorage.getItem('token');
+  return fetch(`${API_BASE_URL}/tag/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ name })
+  }).then(res => res.json())
+}
+
+export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProps) {
   const [tab, setTab] = useState<"manual" | "ai">("manual")
   // 手动模式字段
   const [form, setForm] = useState({
     company: "",
     position: "",
-    level: "",
     city: "",
-    salary: "",
-    education: "",
-    skills: "",
-    benefits: "",
-    tags: "",
-    status: "待申请",
+    min_salary: "",
+    max_salary: "",
+    education: "bachelor",
+    education_special: "",
     description: "",
     requirements: "",
     notes: "",
+    status: "待申请",
   })
   // AI模式字段
   const [aiText, setAiText] = useState("")
   const [aiFile, setAiFile] = useState<File | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // 新增企业相关状态
+  const [companySearch, setCompanySearch] = useState("")
+  const [companyId, setCompanyId] = useState<number | null>(null)
+  const [companyLoading, setCompanyLoading] = useState(false)
+  const [companyError, setCompanyError] = useState("")
+  // 标签相关
+  const [tagInput, setTagInput] = useState("")
+  const [tagOptions, setTagOptions] = useState<{ id: number; name: string }[]>([])
+  const [selectedTags, setSelectedTags] = useState<{ id: number; name: string }[]>([])
+  const [tagLoading, setTagLoading] = useState(false)
 
   const handleManualChange = (key: string, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  const handleManualSubmit = () => {
-    // TODO: 这里应调用父组件添加岗位逻辑
-    onClose()
+  // 公司输入框变化时，自动查找企业
+  const handleCompanyChange = async (value: string) => {
+    setForm(prev => ({ ...prev, company: value }))
+    setCompanySearch(value)
+    setCompanyId(null)
+    setCompanyError("")
+    if (value.trim()) {
+      setCompanyLoading(true)
+      try {
+        const res = await getEnterpriseByName(value.trim())
+        setCompanyId(res.id)
+        setCompanyError("")
+      } catch (err: any) {
+        setCompanyId(null)
+        setCompanyError("未找到该公司，将自动新建")
+      } finally {
+        setCompanyLoading(false)
+      }
+    }
+  }
+
+  // 标签输入变化时自动查找
+  useEffect(() => {
+    if (tagInput.trim()) {
+      setTagLoading(true)
+      getTagsByName(tagInput.trim())
+        .then(res => setTagOptions(res.items || []))
+        .finally(() => setTagLoading(false))
+    } else {
+      setTagOptions([])
+    }
+  }, [tagInput])
+
+  // 选择标签
+  const handleSelectTag = (tag: { id: number; name: string }) => {
+    if (!selectedTags.find(t => t.id === tag.id)) {
+      setSelectedTags([...selectedTags, tag])
+    }
+    setTagInput("")
+    setTagOptions([])
+  }
+  // 新建标签
+  const handleCreateTag = async (name: string) => {
+    setTagLoading(true)
+    try {
+      const tag = await createTag(name)
+      setSelectedTags([...selectedTags, tag])
+      setTagInput("")
+      setTagOptions([])
+    } finally {
+      setTagLoading(false)
+    }
+  }
+  // 移除已选标签
+  const handleRemoveTag = (id: number) => {
+    setSelectedTags(selectedTags.filter(t => t.id !== id))
+  }
+
+  // 手动提交岗位
+  const handleManualSubmit = async () => {
+    let enterpriseId = companyId
+    if (!enterpriseId && form.company.trim()) {
+      // 自动新建公司
+      try {
+        const newEnt = await createEnterprise({
+          name: form.company.trim(),
+          industry: "未知",
+          scale: "",
+          description: ""
+        })
+        enterpriseId = newEnt.id
+      } catch (err: any) {
+        alert("新建公司失败: " + (err.message || "未知错误"))
+        return
+      }
+    }
+    if (!enterpriseId) {
+      alert("请填写公司名称")
+      return
+    }
+    // 组装岗位数据
+    const jobData = {
+      enterprise_id: enterpriseId,
+      folder_id: folderId ? Number(folderId) : null,
+      position_name: form.position,
+      workplace: form.city,
+      min_salary: Number(form.min_salary) || 0,
+      max_salary: Number(form.max_salary) || 0,
+      education_level: form.education ,
+      education_special: form.education_special,
+      responsibilities: form.description,
+      requirement: form.requirements,
+      user_comment: form.notes,
+      tag_ids: selectedTags.map(t => t.id),
+      status: form.status,
+    }
+    try {
+      await createJob(jobData)
+      if (typeof onJobAdded === 'function') onJobAdded()
+      onClose()
+    } catch (err: any) {
+      alert("添加岗位失败: " + (err.message || "未知错误"))
+    }
   }
 
   const handleAiSubmit = async () => {
@@ -97,20 +231,68 @@ export function AddJobDialog({ folderId, onClose }: AddJobDialogProps) {
           {tab === "manual" && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <Input placeholder="公司" value={form.company} onChange={e => handleManualChange("company", e.target.value)} />
-                <Input placeholder="职位" value={form.position} onChange={e => handleManualChange("position", e.target.value)} />
-                <Input placeholder="级别" value={form.level} onChange={e => handleManualChange("level", e.target.value)} />
-                <Input placeholder="城市" value={form.city} onChange={e => handleManualChange("city", e.target.value)} />
-                <Input placeholder="薪资" value={form.salary} onChange={e => handleManualChange("salary", e.target.value)} />
-                <Input placeholder="学历要求" value={form.education} onChange={e => handleManualChange("education", e.target.value)} />
-                <Input placeholder="技能（逗号分隔）" value={form.skills} onChange={e => handleManualChange("skills", e.target.value)} />
-                <Input placeholder="福利（逗号分隔）" value={form.benefits} onChange={e => handleManualChange("benefits", e.target.value)} />
-                <Input placeholder="标签（逗号分隔）" value={form.tags} onChange={e => handleManualChange("tags", e.target.value)} />
-                <Input placeholder="备注" value={form.notes} onChange={e => handleManualChange("notes", e.target.value)} />
-                <Input placeholder="状态" value={form.status} onChange={e => handleManualChange("status", e.target.value)} />
+                <Input placeholder="公司" value={form.company} onChange={e => handleCompanyChange(e.target.value)} />
+                {companyLoading && <div className="text-xs text-gray-400">公司检索中...</div>}
+                {companyError && <div className="text-xs text-orange-500">{companyError}</div>}
+                <Input placeholder="职位名称" value={form.position} onChange={e => handleManualChange("position", e.target.value)} />
+                <Input placeholder="工作地点" value={form.city} onChange={e => handleManualChange("city", e.target.value)} />
+                <Input placeholder="最低薪资" value={form.min_salary} onChange={e => handleManualChange("min_salary", e.target.value)} />
+                <Input placeholder="最高薪资" value={form.max_salary} onChange={e => handleManualChange("max_salary", e.target.value)} />
+                <select className="border rounded px-2 py-1" value={form.education} onChange={e => handleManualChange("education", e.target.value)}>
+                  <option value="associate">大专</option>
+                  <option value="bachelor">本科</option>
+                  <option value="master">硕士</option>
+                  <option value="doctor">博士</option>
+                  <option value="none">不限</option>
+                </select>
+                <Input placeholder="专业要求（可选）" value={form.education_special} onChange={e => handleManualChange("education_special", e.target.value)} />
+                <Input placeholder="备注（可选）" value={form.notes} onChange={e => handleManualChange("notes", e.target.value)} />
+                <select className="border rounded px-2 py-1" value={form.status} onChange={e => handleManualChange("status", e.target.value)}>
+                  <option value="待申请">待申请</option>
+                  <option value="已投递">已投递</option>
+                  <option value="一面">一面</option>
+                  <option value="二面">二面</option>
+                  <option value="Offer">Offer</option>
+                  <option value="已结束">已结束</option>
+                </select>
               </div>
-              <Textarea placeholder="岗位描述" value={form.description} onChange={e => handleManualChange("description", e.target.value)} className="h-24" />
+              <Textarea placeholder="工作职责" value={form.description} onChange={e => handleManualChange("description", e.target.value)} className="h-24" />
               <Textarea placeholder="任职要求" value={form.requirements} onChange={e => handleManualChange("requirements", e.target.value)} className="h-24" />
+              {/* 标签多选输入 */}
+              <div>
+                <div className="mb-1 font-medium">标签</div>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {selectedTags.map(tag => (
+                    <span key={tag.id} className="bg-blue-100 text-blue-700 px-2 py-1 rounded flex items-center">
+                      {tag.name}
+                      <button type="button" className="ml-1 text-xs" onClick={() => handleRemoveTag(tag.id)}><X className="w-3 h-3" /></button>
+                    </span>
+                  ))}
+                </div>
+                <Input
+                  placeholder="输入标签并选择或新建"
+                  value={tagInput}
+                  onChange={e => setTagInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && tagInput.trim()) {
+                      // 如果没有可选项则新建
+                      if (!tagOptions.find(t => t.name === tagInput.trim())) {
+                        handleCreateTag(tagInput.trim())
+                      }
+                    }
+                  }}
+                />
+                {tagLoading && <div className="text-xs text-gray-400">标签检索中...</div>}
+                {tagOptions.length > 0 && (
+                  <div className="border rounded bg-white mt-1 max-h-32 overflow-y-auto z-10">
+                    {tagOptions.map(tag => (
+                      <div key={tag.id} className="px-2 py-1 hover:bg-gray-100 cursor-pointer" onClick={() => handleSelectTag(tag)}>
+                        {tag.name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <Button onClick={handleManualSubmit} className="w-full">添加岗位</Button>
             </div>
           )}

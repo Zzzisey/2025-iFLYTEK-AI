@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -21,72 +21,148 @@ import {
   GraduationCap,
   Tag,
   StickyNote,
+  Trash2,
 } from "lucide-react"
 import type { JobFile } from "@/types/job"
 import { MockInterviewDialog } from "@/components/mock-interview-dialog"
+import { getEnterpriseById, deleteJob as deleteJobAPI, getFolders, getJobs } from "@/lib/api"
+import { apiRequest } from "@/lib/api"
 
 interface JobDetailProps {
   job: JobFile
   onBack: () => void
-  onUpdateJob: (jobId: string, updates: Partial<JobFile>) => void
+  onUpdateJob: (jobId: number, updates: Partial<JobFile>) => void
 }
+
+// 教育水平映射
+const educationLevelMap: Record<string, string> = {
+  associate: '大专',
+  bachelor: '本科',
+  master: '硕士',
+  doctor: '博士',
+  none: '学历不限',
+};
 
 export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [showMockInterview, setShowMockInterview] = useState(false)
+  const [companyName, setCompanyName] = useState<string>("")
   const [editData, setEditData] = useState({
-    company: job.company,
-    position: job.position,
-    level: job.level,
-    city: job.city,
-    salary: job.salary,
-    education: job.education,
+    position_name: job.position_name,
+    workplace: job.workplace,
+    min_salary: String(job.min_salary),
+    max_salary: String(job.max_salary),
+    education_level: job.education_level,
+    education_special: job.education_special || "",
     status: job.status,
-    description: job.description,
-    requirements: job.requirements,
-    notes: job.notes || "",
-    skills: job.skills.join(", "),
-    benefits: job.benefits.join(", "),
-    tags: job.tags.join(", "),
+    responsibilities: job.responsibilities,
+    requirement: job.requirement,
+    user_comment: job.user_comment || "",
+    tags: job.tags ? [...job.tags] : [],
   })
+  const [deleting, setDeleting] = useState(false)
+  const [tagInput, setTagInput] = useState("");
+  const tagInputRef = useRef<HTMLInputElement>(null);
 
-  const handleSave = () => {
-    onUpdateJob(job.id, {
-      ...editData,
-      skills: editData.skills
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      benefits: editData.benefits
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      tags: editData.tags
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
+  useEffect(() => {
+    async function fetchCompany() {
+      if (job.enterprise_id) {
+        try {
+          const res = await getEnterpriseById(job.enterprise_id)
+          setCompanyName(res.name)
+        } catch {
+          setCompanyName("")
+        }
+      }
+    }
+    fetchCompany()
+  }, [job.enterprise_id])
+
+  const handleSave = async () => {
+    // 1. 先为没有id的标签创建新标签
+    const tagsWithId = [];
+    for (const tag of editData.tags) {
+      if (!tag.id || typeof tag.id !== 'number' || String(tag.id).startsWith('temp')) {
+        // 创建新标签
+        const created = await apiRequest('/tag/', {
+          method: 'POST',
+          body: JSON.stringify({ name: tag.name }),
+        });
+        tagsWithId.push(created);
+      } else {
+        tagsWithId.push(tag);
+      }
+    }
+    // 2. 提取所有tag id
+    const tag_ids = tagsWithId.map(t => t.id);
+    // 3. 调用onUpdateJob，传递tag_ids
+    onUpdateJob(Number(job.id), {
+      position_name: editData.position_name,
+      workplace: editData.workplace,
+      min_salary: Number(editData.min_salary),
+      max_salary: Number(editData.max_salary),
+      education_level: editData.education_level,
+      education_special: editData.education_special,
+      status: editData.status,
+      responsibilities: editData.responsibilities,
+      requirement: editData.requirement,
+      user_comment: editData.user_comment,
+      tag_ids: tag_ids,
     })
     setIsEditing(false)
   }
 
   const handleCancel = () => {
     setEditData({
-      company: job.company,
-      position: job.position,
-      level: job.level,
-      city: job.city,
-      salary: job.salary,
-      education: job.education,
+      position_name: job.position_name,
+      workplace: job.workplace,
+      min_salary: String(job.min_salary),
+      max_salary: String(job.max_salary),
+      education_level: job.education_level,
+      education_special: job.education_special || "",
       status: job.status,
-      description: job.description,
-      requirements: job.requirements,
-      notes: job.notes || "",
-      skills: job.skills.join(", "),
-      benefits: job.benefits.join(", "),
-      tags: job.tags.join(", "),
+      responsibilities: job.responsibilities,
+      requirement: job.requirement,
+      user_comment: job.user_comment || "",
+      tags: job.tags ? [...job.tags] : [],
     })
     setIsEditing(false)
   }
+
+  const handleDelete = async () => {
+    if (!window.confirm("确定要删除该岗位吗？")) return
+    setDeleting(true)
+    try {
+      await deleteJobAPI(String(job.id))
+      // 删除后刷新岗位和文件夹数据
+      if (onBack) onBack()
+      // 可选：可在父组件刷新folders/jobs
+    } catch (e) {
+      alert("删除失败，请稍后重试")
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const handleTagInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && tagInput.trim()) {
+      if (!editData.tags.find((t: any) => t.name === tagInput.trim())) {
+        setEditData({
+          ...editData,
+          tags: [...editData.tags, { id: Date.now(), name: tagInput.trim() }],
+        });
+      }
+      setTagInput("");
+      e.preventDefault();
+    }
+  };
+
+  const handleRemoveTag = (name: string) => {
+    setEditData({
+      ...editData,
+      tags: editData.tags.filter((t: any) => t.name !== name),
+    });
+  };
 
   return (
     <div className="flex-1 bg-gray-50">
@@ -98,32 +174,40 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
             返回
           </Button>
           <div className="flex-1">
-            <h1 className="text-2xl font-bold text-gray-900">{job.position}</h1>
-            <p className="text-gray-600">{job.company}</p>
+            <h1 className="text-2xl font-bold text-gray-900">{job.position_name}</h1>
+            <p className="text-gray-600">{companyName}</p>
+            {/* 标签渲染 */}
+            {Array.isArray(job.tags) && job.tags.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {job.tags.map(tag => (
+                  <Badge key={tag.id} variant="secondary">{tag.name}</Badge>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="flex space-x-2">
+          <div className="flex flex-col space-y-2">
             <Button variant="outline" onClick={() => setShowMockInterview(true)}>
               <Mic className="w-4 h-4 mr-2" />
               模拟面试
             </Button>
-            {isEditing ? (
-              <>
-                <Button variant="outline" onClick={handleCancel}>
-                  <X className="w-4 h-4 mr-2" />
-                  取消
-                </Button>
-                <Button onClick={handleSave}>
-                  <Save className="w-4 h-4 mr-2" />
-                  保存
-                </Button>
-              </>
-            ) : (
-              <Button variant="outline" onClick={() => setIsEditing(true)}>
-                <Edit3 className="w-4 h-4 mr-2" />
-                编辑
-              </Button>
-            )}
           </div>
+          {isEditing ? (
+            <div className="flex space-x-2">
+              <Button variant="outline" onClick={handleSave}>
+                <Save className="w-4 h-4 mr-2" />
+                保存
+              </Button>
+              <Button variant="outline" onClick={handleCancel}>
+                <X className="w-4 h-4 mr-2" />
+                取消
+              </Button>
+            </div>
+          ) : (
+            <Button variant="outline" onClick={() => setIsEditing(true)}>
+              <Edit3 className="w-4 h-4 mr-2" />
+              编辑
+            </Button>
+          )}
         </div>
       </div>
 
@@ -142,37 +226,55 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">公司</label>
                   <Input
-                    value={editData.company}
-                    onChange={(e) => setEditData({ ...editData, company: e.target.value })}
+                    value={companyName}
+                    disabled
                   />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">职位</label>
                   <Input
-                    value={editData.position}
-                    onChange={(e) => setEditData({ ...editData, position: e.target.value })}
+                    value={editData.position_name}
+                    onChange={(e) => setEditData({ ...editData, position_name: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">级别</label>
-                  <Input value={editData.level} onChange={(e) => setEditData({ ...editData, level: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">城市</label>
-                  <Input value={editData.city} onChange={(e) => setEditData({ ...editData, city: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">薪资</label>
-                  <Input
-                    value={editData.salary}
-                    onChange={(e) => setEditData({ ...editData, salary: e.target.value })}
-                  />
+                  <label className="block text-sm font-medium text-gray-700 mb-1">工作地点</label>
+                  <Input value={editData.workplace} onChange={(e) => setEditData({ ...editData, workplace: e.target.value })} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">学历要求</label>
+                  <Select
+                    value={editData.education_level}
+                    onValueChange={(value) => setEditData({ ...editData, education_level: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="请选择学历要求" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="associate">大专</SelectItem>
+                      <SelectItem value="bachelor">本科</SelectItem>
+                      <SelectItem value="master">硕士</SelectItem>
+                      <SelectItem value="doctor">博士</SelectItem>
+                      <SelectItem value="none">学历不限</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">专业要求</label>
+                  <Input value={editData.education_special} onChange={(e) => setEditData({ ...editData, education_special: e.target.value })} />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">薪资下限</label>
                   <Input
-                    value={editData.education}
-                    onChange={(e) => setEditData({ ...editData, education: e.target.value })}
+                    value={editData.min_salary}
+                    onChange={(e) => setEditData({ ...editData, min_salary: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">薪资上限</label>
+                  <Input
+                    value={editData.max_salary}
+                    onChange={(e) => setEditData({ ...editData, max_salary: e.target.value })}
                   />
                 </div>
                 <div>
@@ -190,7 +292,7 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                       <SelectItem value="一面">一面</SelectItem>
                       <SelectItem value="二面">二面</SelectItem>
                       <SelectItem value="Offer">Offer</SelectItem>
-                      <SelectItem value="已拒绝">已拒绝</SelectItem>
+                      <SelectItem value="已结束">已结束</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -201,28 +303,28 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                   <Building2 className="w-4 h-4 text-gray-500" />
                   <div>
                     <p className="text-sm text-gray-500">公司</p>
-                    <p className="font-medium">{job.company}</p>
+                    <p className="font-medium">{companyName}</p>
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
                   <MapPin className="w-4 h-4 text-gray-500" />
                   <div>
                     <p className="text-sm text-gray-500">城市</p>
-                    <p className="font-medium">{job.city}</p>
+                    <p className="font-medium">{job.workplace}</p>
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
                   <DollarSign className="w-4 h-4 text-gray-500" />
                   <div>
                     <p className="text-sm text-gray-500">薪资</p>
-                    <p className="font-medium">{job.salary}</p>
+                    <p className="font-medium">{job.min_salary}k - {job.max_salary}k</p>
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
                   <GraduationCap className="w-4 h-4 text-gray-500" />
                   <div>
                     <p className="text-sm text-gray-500">学历要求</p>
-                    <p className="font-medium">{job.education}</p>
+                    <p className="font-medium">{educationLevelMap[job.education_level] || job.education_level}</p>
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
@@ -242,16 +344,31 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                 <p className="text-sm font-medium text-gray-700">标签</p>
               </div>
               {isEditing ? (
-                <Input
-                  placeholder="用逗号分隔多个标签"
-                  value={editData.tags}
-                  onChange={(e) => setEditData({ ...editData, tags: e.target.value })}
-                />
+                <div className="flex flex-wrap gap-2 items-center">
+                  {editData.tags.map((tag: any) => (
+                    <Badge key={tag.name} variant="outline" className="bg-blue-50 text-blue-700 flex items-center">
+                      {tag.name}
+                      <span
+                        className="ml-1 cursor-pointer text-gray-400 hover:text-red-500"
+                        onClick={() => handleRemoveTag(tag.name)}
+                      >×</span>
+                    </Badge>
+                  ))}
+                  <input
+                    ref={tagInputRef}
+                    className="border rounded px-2 py-1 text-sm outline-none"
+                    style={{ minWidth: 60 }}
+                    placeholder="回车添加标签"
+                    value={tagInput}
+                    onChange={e => setTagInput(e.target.value)}
+                    onKeyDown={handleTagInputKeyDown}
+                  />
+                </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  {job.tags.map((tag) => (
-                    <Badge key={tag} variant="outline" className="bg-blue-50 text-blue-700">
-                      {tag}
+                  {(job.tags || []).map((tag) => (
+                    <Badge key={tag.name} variant="outline" className="bg-blue-50 text-blue-700">
+                      {tag.name}
                     </Badge>
                   ))}
                 </div>
@@ -267,12 +384,12 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
               {isEditing ? (
                 <Textarea
                   placeholder="添加个人备注..."
-                  value={editData.notes}
-                  onChange={(e) => setEditData({ ...editData, notes: e.target.value })}
+                  value={editData.user_comment}
+                  onChange={(e) => setEditData({ ...editData, user_comment: e.target.value })}
                   rows={3}
                 />
               ) : (
-                <p className="text-gray-700 bg-gray-50 p-3 rounded-lg">{job.notes || "暂无备注"}</p>
+                <p className="text-gray-700 bg-gray-50 p-3 rounded-lg">{job.user_comment || "暂无备注"}</p>
               )}
             </div>
           </CardContent>
@@ -286,12 +403,12 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
           <CardContent>
             {isEditing ? (
               <Textarea
-                value={editData.description}
-                onChange={(e) => setEditData({ ...editData, description: e.target.value })}
+                value={editData.responsibilities}
+                onChange={(e) => setEditData({ ...editData, responsibilities: e.target.value })}
                 rows={6}
               />
             ) : (
-              <p className="text-gray-700 leading-relaxed">{job.description}</p>
+              <pre className="text-gray-700 leading-relaxed whitespace-pre-wrap">{job.responsibilities}</pre>
             )}
           </CardContent>
         </Card>
@@ -304,12 +421,12 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
           <CardContent>
             {isEditing ? (
               <Textarea
-                value={editData.requirements}
-                onChange={(e) => setEditData({ ...editData, requirements: e.target.value })}
+                value={editData.requirement}
+                onChange={(e) => setEditData({ ...editData, requirement: e.target.value })}
                 rows={6}
               />
             ) : (
-              <p className="text-gray-700 leading-relaxed">{job.requirements}</p>
+              <pre className="text-gray-700 leading-relaxed whitespace-pre-wrap">{job.requirement}</pre>
             )}
           </CardContent>
         </Card>

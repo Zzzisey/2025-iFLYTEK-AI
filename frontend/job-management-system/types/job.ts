@@ -1,31 +1,33 @@
 export interface JobFolder {
-  id: string
-  name: string
-  jobCount: number
-  averageSalary: string
-  status: "active" | "archived"
-  createdAt: Date
+  id: number
+  folder_name: string
+  job_num: number
+  create_time: string
+  update_time: string
+  // averageSalary?: number
+  averageSalaryMin?: number
+  averageSalaryMax?: number
 }
 
 export interface JobFile {
-  id: string
-  folderId: string
-  company: string
-  position: string
-  level: string
-  city: string
-  salary: string
-  education: string // 新增：学历要求
-  skills: string[]
-  benefits: string[]
-  tags: string[] // 新增：标签
-  status: "待申请" | "已投递" | "一面" | "二面" | "Offer" | "已拒绝"
-  description: string
-  requirements: string
-  notes?: string // 新增：备注
-  createdAt: Date
-  updatedAt: Date
-  customFields?: Record<string, any>
+  id: number
+  enterprise_id: number
+  folder_id: number | null
+  user_id: number
+  position_name: string
+  workplace: string
+  min_salary: number
+  max_salary: number
+  education_level: string
+  education_special?: string
+  responsibilities: string
+  requirement: string
+  user_comment?: string
+  status: string
+  created_at: string
+  updated_at: string
+  tags?: { id: number; name: string }[]
+  tag_ids?: number[]
 }
 
 export interface ChatMessage {
@@ -34,4 +36,12 @@ export interface ChatMessage {
   content: string
   timestamp: Date
   attachments?: string[]
+}
+
+export interface Resume {
+  id: number
+  resume_name: string
+  resume_url: string
+  created_at: Date
+  updated_at: Date
 }

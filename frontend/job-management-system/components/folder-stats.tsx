@@ -24,9 +24,10 @@ export function FolderStats({ folder, jobs }: FolderStatsProps) {
   const appliedJobs = statusCounts["已投递"] || 0
   const interviewJobs = (statusCounts["一面"] || 0) + (statusCounts["二面"] || 0)
   const offerJobs = statusCounts["Offer"] || 0
+  const pastJobs =  statusCounts["一面"] 
 
-  const resumePassRate = totalJobs > 0 ? (appliedJobs / totalJobs) * 100 : 0
-  const interviewConversionRate = appliedJobs > 0 ? (interviewJobs / appliedJobs) * 100 : 0
+  const resumePassRate = (pastJobs / totalJobs) * 100
+  const interviewConversionRate = (interviewJobs / totalJobs) * 100 
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -47,7 +48,11 @@ export function FolderStats({ folder, jobs }: FolderStatsProps) {
           <DollarSign className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold">{folder.averageSalary}</div>
+          <div className="text-2xl font-bold">
+            {folder.averageSalaryMin && folder.averageSalaryMax
+              ? `${folder.averageSalaryMin}k - ${folder.averageSalaryMax}k`
+              : '--'}
+          </div>
           <p className="text-xs text-muted-foreground">基于已收集数据</p>
         </CardContent>
       </Card>
