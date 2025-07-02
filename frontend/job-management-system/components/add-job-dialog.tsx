@@ -121,7 +121,10 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
     setTagLoading(true)
     try {
       const tag = await createTag(name)
-      setSelectedTags([...selectedTags, tag])
+      // 类型校验，确保tag有id和name
+      if (tag && typeof tag.id === 'number' && typeof tag.name === 'string') {
+        setSelectedTags([...selectedTags, tag])
+      }
       setTagInput("")
       setTagOptions([])
     } finally {
@@ -156,6 +159,10 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
       return
     }
     // 组装岗位数据
+    // 只允许selectedTags中有id和name的对象
+    const validTags = selectedTags.filter(t => typeof t.id === 'number' && typeof t.name === 'string')
+    const tag_ids = validTags.map(t => t.id)
+    const tag_names = validTags.filter(t => !t.id && t.name).map(t => t.name)
     const jobData = {
       enterprise_id: enterpriseId,
       folder_id: folderId ? Number(folderId) : null,
@@ -168,7 +175,8 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
       responsibilities: form.description,
       requirement: form.requirements,
       user_comment: form.notes,
-      tag_ids: selectedTags.map(t => t.id),
+      tag_ids,
+      tag_names,
       status: form.status,
     }
     try {

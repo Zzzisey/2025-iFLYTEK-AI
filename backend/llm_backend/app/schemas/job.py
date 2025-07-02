@@ -36,6 +36,7 @@ class JobCreate(JobBase):
     enterprise_id: int = Field(..., description="企业ID")
     folder_id: Optional[int] = Field(None, description="文件夹ID")
     tag_ids: Optional[List[int]] = Field(None, description="标签ID列表")
+    tag_names: Optional[List[str]] = Field(None, description="新标签名列表")
 
 class JobUpdate(BaseModel):
     position_name: Optional[str] = Field(None, max_length=100)
@@ -50,6 +51,7 @@ class JobUpdate(BaseModel):
     user_comment: Optional[str] = None
     folder_id: Optional[int] = None
     tag_ids: Optional[List[int]] = None
+    tag_names: Optional[List[str]] = None
 
 class JobResponse(JobBase):
     id: int

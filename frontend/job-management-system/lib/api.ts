@@ -284,8 +284,8 @@ export async function getJobs(): Promise<JobFile[]> {
 
 // 新建岗位
 export async function createJob(data: Partial<JobFile>) {
-  return apiRequest("/job/", {
-    method: "POST",
+  return apiRequest('/job/', {
+    method: 'POST',
     body: JSON.stringify(data),
   })
 }
@@ -293,7 +293,7 @@ export async function createJob(data: Partial<JobFile>) {
 // 更新岗位
 export async function updateJob(id: string, data: Partial<JobFile>) {
   return apiRequest(`/job/${id}`, {
-    method: "PUT",
+    method: 'PUT',
     body: JSON.stringify(data),
   })
 }
@@ -324,4 +324,16 @@ export async function createEnterprise(data: {
     method: 'POST',
     body: JSON.stringify(data),
   })
+}
+
+export async function createTag(name: string): Promise<{id: number, name: string}> {
+  const token = localStorage.getItem('token');
+  return fetch(`${API_BASE_URL}/tag/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ name })
+  }).then(res => res.json())
 } 

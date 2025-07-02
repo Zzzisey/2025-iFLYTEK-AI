@@ -26,8 +26,9 @@ export interface JobFile {
   status: string
   created_at: string
   updated_at: string
-  tags?: { id: number; name: string }[]
+  tags?: { id: number | string; name: string }[]
   tag_ids?: number[]
+  tag_names?: string[]
 }
 
 export interface ChatMessage {

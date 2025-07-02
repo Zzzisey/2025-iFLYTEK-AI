@@ -10,13 +10,17 @@ from typing import List
 from datetime import datetime
 from app.models.enterprise import Enterprise
 from app.models.folder import Folder
-from sqlalchemy import func
+from sqlalchemy import func, insert
+from app.models.job_tag import job_tag
+from sqlalchemy.orm import selectinload
 
 router = APIRouter()
 
 @router.get("/", response_model=List[JobResponse])
 async def list_jobs(db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
-    result = await db.execute(select(Job).where(Job.user_id == current_user.id))
+    result = await db.execute(
+        select(Job).options(selectinload(Job.tags)).where(Job.user_id == current_user.id)
+    )
     jobs = result.unique().scalars().all()
     return [JobResponse.model_validate(job) for job in jobs]
 
@@ -29,15 +33,55 @@ async def get_job(job_id: int, db: AsyncSession = Depends(get_db), current_user=
 
 @router.post("/", response_model=JobResponse)
 async def create_job(job_in: JobCreate, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
-    job_data = job_in.model_dump(exclude={"tag_ids"})
+    job_data = job_in.model_dump(exclude={"tag_ids", "tag_names"})
+    # 1. 先创建岗位，拿到job.id
     job = Job(**job_data, user_id=current_user.id, created_at=datetime.utcnow(), updated_at=datetime.utcnow())
-    # 处理标签
-    if job_in.tag_ids:
-        tags_result = await db.execute(select(Tag).where(Tag.id.in_(job_in.tag_ids)))
-        job.tags = tags_result.scalars().all()
     db.add(job)
+    await db.flush()  # 确保 job.id 存在
+
+    # 2. 处理标签
+    all_tag_names = set(job_in.tag_names or [])
+    if job_in.tag_ids:
+        tags_by_id = await db.execute(select(Tag).where(Tag.id.in_(job_in.tag_ids)))
+        for tag in tags_by_id.scalars().all():
+            all_tag_names.add(tag.name)
+    tag_ids = set(job_in.tag_ids or [])
+    if all_tag_names:
+        # 查询已存在的标签
+        existing_tags_result = await db.execute(select(Tag).where(Tag.name.in_(all_tag_names)))
+        existing_tags = existing_tags_result.scalars().all()
+        existing_tag_names = {tag.name for tag in existing_tags}
+        existing_tag_ids = {tag.id for tag in existing_tags}
+        new_tag_names = all_tag_names - existing_tag_names
+        # 新增不存在的标签
+        new_tag_ids = set()
+        for name in new_tag_names:
+            # 再查一遍数据库，防止并发/唯一约束冲突
+            tag = (await db.execute(select(Tag).where(Tag.name == name))).scalar_one_or_none()
+            if tag:
+                new_tag_ids.add(tag.id)
+            else:
+                new_tag = Tag(name=name)
+                db.add(new_tag)
+                await db.flush()
+                await db.refresh(new_tag)
+                new_tag_ids.add(new_tag.id)
+        tag_ids.update(existing_tag_ids)
+        tag_ids.update(new_tag_ids)
+    # 3. 插入 job_tag 关联
+    if tag_ids:
+        # 校验 tag_id 是否真实存在于 tag 表
+        valid_tag_ids = set()
+        if tag_ids:
+            tags_in_db = await db.execute(select(Tag.id).where(Tag.id.in_(tag_ids)))
+            valid_tag_ids = set(tags_in_db.scalars().all())
+        for tag_id in valid_tag_ids:
+            await db.execute(insert(job_tag).values(job_id=job.id, tag_id=tag_id))
     await db.commit()
     await db.refresh(job)
+    # 重新查询 tags
+    tags_result = await db.execute(select(Tag).join(job_tag).where(job_tag.c.job_id == job.id))
+    job.tags = tags_result.scalars().all()
     # 新增后更新文件夹统计
     folder_id = job.folder_id
     if folder_id:
@@ -62,14 +106,50 @@ async def update_job(job_id: int, job_in: JobUpdate, db: AsyncSession = Depends(
         if field == "status" and value is not None:
             if not isinstance(value, JobStatus):
                 value = JobStatus(value)
-        setattr(job, field, value)
+        if field not in ["tag_ids", "tag_names"]:
+            setattr(job, field, value)
     # 处理标签
-    if job_in.tag_ids is not None:
-        tags_result = await db.execute(select(Tag).where(Tag.id.in_(job_in.tag_ids)))
-        job.tags = tags_result.scalars().all()
-    job.updated_at = datetime.utcnow()
+    all_tag_names = set(job_in.tag_names or [])
+    if job_in.tag_ids:
+        tags_by_id = await db.execute(select(Tag).where(Tag.id.in_(job_in.tag_ids)))
+        for tag in tags_by_id.scalars().all():
+            all_tag_names.add(tag.name)
+    tag_ids = set(job_in.tag_ids or [])
+    if all_tag_names:
+        existing_tags_result = await db.execute(select(Tag).where(Tag.name.in_(all_tag_names)))
+        existing_tags = existing_tags_result.scalars().all()
+        existing_tag_names = {tag.name for tag in existing_tags}
+        existing_tag_ids = {tag.id for tag in existing_tags}
+        new_tag_names = all_tag_names - existing_tag_names
+        new_tag_ids = set()
+        for name in new_tag_names:
+            tag = (await db.execute(select(Tag).where(Tag.name == name))).scalar_one_or_none()
+            if tag:
+                new_tag_ids.add(tag.id)
+            else:
+                new_tag = Tag(name=name)
+                db.add(new_tag)
+                await db.flush()
+                await db.refresh(new_tag)
+                new_tag_ids.add(new_tag.id)
+        tag_ids.update(existing_tag_ids)
+        tag_ids.update(new_tag_ids)
+    # 先清空原有标签
+    await db.execute(job_tag.delete().where(job_tag.c.job_id == job.id))
+    # 重新插入标签
+    if tag_ids:
+        # 校验 tag_id 是否真实存在于 tag 表
+        valid_tag_ids = set()
+        if tag_ids:
+            tags_in_db = await db.execute(select(Tag.id).where(Tag.id.in_(tag_ids)))
+            valid_tag_ids = set(tags_in_db.scalars().all())
+        for tag_id in valid_tag_ids:
+            await db.execute(insert(job_tag).values(job_id=job.id, tag_id=tag_id))
     await db.commit()
     await db.refresh(job)
+    # 重新查询 tags
+    tags_result = await db.execute(select(Tag).join(job_tag).where(job_tag.c.job_id == job.id))
+    job.tags = tags_result.scalars().all()
     return JobResponse.model_validate(job)
 
 @router.delete("/{job_id}")

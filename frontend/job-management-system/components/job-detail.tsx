@@ -93,8 +93,8 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
         tagsWithId.push(tag);
       }
     }
-    // 2. 提取所有tag id
-    const tag_ids = tagsWithId.map(t => t.id);
+    // 2. 只提取真实数字类型的 tag id
+    const tag_ids = tagsWithId.map(t => t.id).filter(id => typeof id === 'number' && Number.isFinite(id));
     // 3. 调用onUpdateJob，传递tag_ids
     onUpdateJob(Number(job.id), {
       position_name: editData.position_name,
@@ -149,7 +149,7 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
       if (!editData.tags.find((t: any) => t.name === tagInput.trim())) {
         setEditData({
           ...editData,
-          tags: [...editData.tags, { id: Date.now(), name: tagInput.trim() }],
+          tags: [...editData.tags, { id: `temp_${Date.now()}`, name: tagInput.trim() }],
         });
       }
       setTagInput("");
