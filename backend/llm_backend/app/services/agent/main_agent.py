@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import ssl
 import traceback
 from json import JSONDecodeError
 from typing import (
@@ -11,10 +12,13 @@ from typing import (
     Literal,
     Optional,
 )
-
+import websocket
+from ...core import config
 import structlog
+import base64
+import aiohttp
+from pathlib import Path
 from asgiref.sync import sync_to_async
-from django.conf import settings
 from langchain.output_parsers import PydanticOutputParser
 from langchain.schema import (
     AIMessage,
@@ -28,7 +32,8 @@ from langchain_core.messages import (
     messages_to_dict,
     trim_messages,
 )
-from langchain_groq import ChatGroq
+from langchain_community.chat_models import ChatSparkLLM
+from ...core.config import settings
 from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 from langgraph.store.redis.aio import AsyncRedisStore
 from langgraph.graph import (
@@ -38,23 +43,17 @@ from langgraph.graph import (
 from langgraph.graph.state import CompiledStateGraph
 from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
-
-from app.models import (
-    Channel,
+from ...models import (
     User,
 )
-from app.schemas import (
+from ...schemas.agent import (
     RouterOutput,
     InputState,
     AgentState,
-    GradeHallucinations,
 )
-from prompt import (
-    NON_TOOL_CALLS_SYSTEM_PROMPT,
-    ROUTE_QUERY_SYSTEM_PROMPT,
-)
-import react_agent
-from evaluation.langsmith_evaluation_service import LangsmithEvaluationService
+from . import react_agent
+from . import utils
+from . import prompt
 
 logger = structlog.get_logger(__name__)
 
@@ -64,27 +63,21 @@ class AgentGraph:
     def __init__(self):
         """初始化工具和模型"""
         logger.info("初始化AgentGraph")
-        self.tools = [
-            
-        ]
 
-        self.model = ChatGroq(
-            # model_name=settings.INSTANT_LLM,
-            # api_key=os.getenv("GROQ_API_KEY"),
+        self.model = ChatSparkLLM(
+            spark_app_id="3a903efd",
+            api_secret=os.getenv("API_SECRET"),
+            model_name="max-32k",
+            api_key=os.getenv("API_KEY"),
+            temperature=0.2,
         )
         self.conn_pool = None
         self.checkpointer = None
         self.graph = None
         logger.info("AgentGraph成功初始化")
 
-        self.evaluator = LangsmithEvaluationService()
 
     async def setup(self):
-        """
-
-        This method initializes the PostgreSQL checkpointer and builds the agent graph.
-        It ensures all async operations are performed in the current event loop.
-        """
         # Get the current event loop
         current_loop = asyncio.get_running_loop()
         logger.debug("Setting up agent graph in event loop", loop_id=id(current_loop))
@@ -105,15 +98,8 @@ class AgentGraph:
         self.graph = self.build_graph()
         logger.info("Agent graph setup completed")
 
+
     async def get_pool(self) -> AsyncConnectionPool:
-        """Initialize and return the database connection pool.
-
-        Returns:
-            AsyncConnectionPool: The database connection pool.
-
-        Note:
-            This method ensures the connection pool is created in the current event loop.
-        """
         logger.info("Initializing database connection pool")
         # Get the current event loop
         current_loop = asyncio.get_running_loop()
@@ -134,6 +120,7 @@ class AgentGraph:
 
         return conn_pool
 
+
     async def route_message(self, state: AgentState) -> AgentState:
         """
             进行路由分类
@@ -147,7 +134,7 @@ class AgentGraph:
             output = await self.model.ainvoke(
                 [
                     SystemMessage(
-                        content=ROUTE_QUERY_SYSTEM_PROMPT.format(
+                        content=prompt.OUTER_SYSTEM_PROMPT.format(
                             channel=state.channel.pretty_str(),
                             tools=self._pretty_str_tools(self.tools),
                             format_instructions=output_parser.get_format_instructions(),
@@ -174,6 +161,7 @@ class AgentGraph:
         except Exception as e:
             logger.error("Error routing message", error=e, traceback=traceback.format_exc())
             raise
+
 
     @staticmethod
     def router_condition(
@@ -202,6 +190,7 @@ class AgentGraph:
             logger.error("Error in router condition", error=e, traceback=traceback.format_exc())
             return "non_tool_calls_reply"
 
+
     @staticmethod
     def static_irrelevant_reply(state: AgentState) -> AgentState:
         """当路由器将查询分类为与求职不相关问题一类时，将调用该节点，回复静态内容
@@ -215,12 +204,62 @@ class AgentGraph:
             + [AIMessage(content=STATIC_REPLY.model_dump_json())]
         }
 
+
     async def non_tool_calls_reply(self, state: AgentState) -> AgentState:
+        logger.info("Generating non-tool calls reply")
+        filtered_messages = self._prepare_messages_for_model(state.messages)
+        output = await self.model.ainvoke(
+                [
+                    SystemMessage(
+                        content=prompt.GENERAL_QUERY_SYSTEM_PROMPT.format(channel=str(state.channel), user=str(state.user))
+                    ),
+                    *filtered_messages,
+                ]
+            )
+        return {"messages": state.messages + [output]}
+    
+
+    async def image_reply(self, state: AgentState) -> AgentState:
+        logger.info("Generating reply for image query")    
+        image_path = config.get("configurable", {}).get("image_path", None)
+        image_data = utils._compress_image(image_path)
+
+        if not image_path or not Path(image_path).exists():
+            logger.warning(f"User Upload Image Not Found: {image_path}")
+            return {"messages": [AIMessage(content="抱歉，我无法查看这张图片，请重新上传。")]}
+        
+        api_key = os.environ.get('VISION_API_KEY')
+        imageunderstanding_url = "wss://spark-api.cn-huabei-1.xf-yun.com/v2.1/image"#
+        app_id = os.environ.get('APP_ID')
+        api_secret = os.environ.get('VISION_API_SECRET')
+
+        params = utils.Ws_Param(app_id,api_key,api_secret,imageunderstanding_url)
+        websocket.enableTrace(False)
+        ws_url = params.create_url()
+        ws = websocket.WebSocketApp(ws_url, on_message=utils.on_message, on_error=utils.on_error, on_close=utils.on_close, on_open=utils.on_open)
+        
+        logger.info(f"generate url:{ws_url}")
+        ws.appid = app_id
+        ws.imagedata = image_data
+        ws.run_forever(sslopt={"cert_reqs": ssl.CERT_NONE})
+        image_description = utils.answer
+        logger.info(f"Successfully processed image and generated description")
+        filtered_messages = self._prepare_messages_for_model(state.messages)
+        output = await self.model.ainvoke(
+            [
+                SystemMessage(
+                    content=prompt.GET_IMAGE_SYSTEM_PROMPT.format(image_description=image_description)
+                )
+                *filtered_messages,
+            ]
+        )
+
+        return {"messages": state.messages + [output]}    
+            
+
+    async def file_reply(self, state: AgentState) -> AgentState:
         pass
 
-    async def tool_calls_reply(self, state: AgentState) -> AgentState:
-        pass
-    
     def _prepare_messages_for_model(self, messages: List[BaseMessage]) -> List[BaseMessage]:
         """对历史消息进行裁剪和格式化，确保输入 LLM 的消息不过长且格式正确。
 
@@ -258,7 +297,7 @@ class AgentGraph:
     def build_graph(self) -> CompiledStateGraph:
         logger.info("Building agent graph")
         try:
-            graph = StateGraph(input=InputAgentState, state_schema=AgentState)
+            graph = StateGraph(input=InputState, state_schema=AgentState)
 
             graph.add_node("route_message", self.route_message)
             graph.add_node("tool_calls_reply", react_agent)
@@ -288,27 +327,13 @@ class AgentGraph:
             logger.error("Error building agent graph", error=e, traceback=traceback.format_exc())
             raise
 
-    async def invoke(self, message: str, channel: Channel, user: User) -> Dict[str, Any]:
-        """执行智能体
-
-        Args:
-            message: The message to process.
-            channel: The channel the message is from.
-            user: The user who sent the message.
-
-        Returns:
-            Dict[str, Any]: The result of the agent graph execution.
-
-        Raises:
-            Exception: If there's an error during graph execution.
-        """
+    async def invoke(self, message: str, user: User) -> Dict[str, Any]:
         try:
             logger.info("Invoking agent graph", message=message)
 
             # Create initial state
             initial_state = {
                 "messages": [HumanMessage(content=message)],
-                "channel": channel,
                 "user": user,
             }
 
@@ -346,11 +371,7 @@ class AgentGraph:
             raise
 
     async def _background_add_example(self, result: Dict[str, Any]):
-        """在后台线程中，将对话结果添加到评估数据集
-
-        Args:
-            result: The result from the agent graph execution
-        """
+        """在后台线程中，将对话结果添加到评估数据集"""
         try:
             # Use the synchronous version to avoid async issues
             import threading
@@ -379,14 +400,7 @@ class AgentGraph:
 
     @staticmethod
     def extract_response(result: Dict[str, Any]) -> Optional[str]:
-        """提取最后一个 AI 回复的内容。
-
-        Args:
-            result: The result of the agent graph execution.
-
-        Returns:
-            Optional[str]: The content of the last AI message, or None if no AI message is found.
-        """
+        """提取最后一个 AI 回复的内容。"""
         try:
             messages = result.get("messages", [])
             if not messages:
@@ -405,7 +419,7 @@ class AgentGraph:
             logger.error("Error extracting response from agent output", error=e, traceback=traceback.format_exc())
             return None
 
-    async def process_message(self, message: str, channel: Channel, user: User) -> Optional[str]:
+    async def process_message(self, message: str, user: User) -> Optional[str]:
         """Process a message and return just the response.
 
         This is a convenience method that combines invoke() and extract_response().
@@ -425,7 +439,7 @@ class AgentGraph:
             logger.info("Processing message", message=message)
 
             # Invoke the graph
-            result = await self.invoke(message, channel, user)
+            result = await self.invoke(message, user)
 
             # Extract the response
             response = self.extract_response(result)
@@ -495,7 +509,7 @@ class AgentGraph:
 
                 if msg_type == "ai" and not msg["data"].get("tool_call") and msg["data"].get("content"):
                     try:
-                        validated_msg = AgentOutput.model_validate_json(content)
+                        validated_msg = RouterOutput.model_validate_json(content)
                         return ChatMessage(
                             placeholder=validated_msg.placeholder,
                             videos=validated_msg.videos,

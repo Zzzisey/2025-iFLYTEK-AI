@@ -17,21 +17,14 @@ class ServiceType(str, Enum):
 
 class Settings(BaseSettings):
     # Deepseek settings (可选)
-    DEEPSEEK_API_KEY: Optional[str] = None
-    DEEPSEEK_BASE_URL: Optional[str] = None
-    DEEPSEEK_MODEL: Optional[str] = None
+    API_KEY: Optional[str] = None
+    BASE_URL: Optional[str] = None
+    MODEL: Optional[str] = None
     
     # Vision Model settings (可选)
     VISION_API_KEY: Optional[str] = None
     VISION_BASE_URL: Optional[str] = None
     VISION_MODEL: Optional[str] = None
-    
-    # Ollama settings (可选)
-    OLLAMA_BASE_URL: Optional[str] = None
-    OLLAMA_CHAT_MODEL: Optional[str] = None
-    OLLAMA_REASON_MODEL: Optional[str] = None
-    OLLAMA_EMBEDDING_MODEL: Optional[str] = None
-    OLLAMA_AGENT_MODEL: Optional[str] = None
     
     # Service selection (可选)
     CHAT_SERVICE: ServiceType = ServiceType.DEEPSEEK

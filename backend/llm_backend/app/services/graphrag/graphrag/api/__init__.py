@@ -7,9 +7,9 @@ WARNING: This API is under development and may undergo changes in future release
 Backwards compatibility is not guaranteed at this time.
 """
 
-from graphrag.api.index import build_index
-from graphrag.api.prompt_tune import generate_indexing_prompts
-from graphrag.api.query import (
+from .index import build_index
+from .prompt_tune import generate_indexing_prompts
+from .query import (
     basic_search,
     basic_search_streaming,
     drift_search,

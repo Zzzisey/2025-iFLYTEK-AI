@@ -9,46 +9,36 @@ from langchain_core.messages import (
     ToolMessage,
     trim_messages,
 )
-from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableConfig
-from langchain_groq import ChatGroq
 from langgraph.graph import (
     END,
     StateGraph,
 )
 from langgraph.graph.state import CompiledStateGraph
-
-from app.schemas import (
-    AgentOutput,
-    AgentState,
+from langchain_core.prompts import ChatPromptTemplate
+from app.schemas.agent import (
+    AgentState
 )
-from prompts import SYSTEM_PROMPT_TEMPLATE
-
-
+from langchain_community.chat_models import ChatSparkLLM
+from .prompt import TOOL_SELECTION_SYSTEM_PROMPT,SYSTEM_PROMPT_TEMPLATE
+from .tools.cypher_tool import CypherTool
+from .tools.graphrag_tool import GraphragTool
 tools = [
-    
+    GraphragTool.tool(),
 ]
-
-model = ChatGroq(
-    model_name=settings.POWERFUL_LLM,
+model = ChatSparkLLM(
+    spark_app_id="3a903efd",
+    model_name="max-32k",
+    api_secret=os.getenv("API_SECRET"),
     api_key=os.getenv("API_KEY"),
-    temperature=0.0,
+    temperature=0.2,
 ).bind_tools(tools)
-
 
 tools_by_name = {tool.name: tool for tool in tools}
 
-
 # Define our tool node
 async def tool_node(state: AgentState) -> AgentState:
-    """Process tool calls from the last message.
-
-    Args:
-        state: The current agent state containing messages and tool calls.
-
-    Returns:
-        Dict with updated messages containing tool responses.
-    """
+    """处理最后一条消息中的工具调用"""
     outputs = []
     for tool_call in state.messages[-1].tool_calls:
         tool_result = await tools_by_name[tool_call["name"]].ainvoke(tool_call["args"])
@@ -62,25 +52,11 @@ async def tool_node(state: AgentState) -> AgentState:
     return {"messages": outputs}
 
 
-async def call_model(
-    state: AgentState,
-    config: RunnableConfig,
-) -> AgentState:
-    """Call the model with the system prompt and tool calls.
-
-    Args:
-        state: The current agent state containing messages and tool calls.
-        config: The configuration for the runnable.
-
-    Returns:
-        Dict with updated messages containing the model's response.
-    """
-    output_parser = PydanticOutputParser()
-
+async def call_model(state: AgentState,config: RunnableConfig) -> AgentState:
+    """使用系统提示和工具调用来调用模型"""
     system_prompt = SystemMessage(
         SYSTEM_PROMPT_TEMPLATE.format(
-            user=state.user,
-            format_instructions=output_parser.get_format_instructions(),
+            user=state.user
         )
     )
 
@@ -99,46 +75,26 @@ async def call_model(
 
 
 def should_continue(state: AgentState) -> Literal["end", "continue"]:
-    """Determine if the agent should continue or end based on the last message.
-
-    Args:
-        state: The current agent state containing messages.
-
-    Returns:
-        Literal["end", "continue"]: "end" if there are no tool calls, "continue" otherwise.
-    """
-    messages = state.messages
-    last_message = messages[-1]
-    # If there is no function call, then we finish
-    if not last_message.tool_calls:
+    """根据是否有调用tool，决定下一个节点"""
+    if not state.messages[-1].tool_calls:
         return "end"
-    # Otherwise if there is, we continue
     else:
         return "continue"
 
 
 def build_workflow() -> CompiledStateGraph:
-    """Build the workflow for the agent.
 
-    Returns:
-        CompiledStateGraph: The compiled workflow for the agent.
-    """
     workflow = StateGraph(AgentState)
 
-    # Define the two nodes we will cycle between
     workflow.add_node("agent", call_model)
     workflow.add_node("tools", tool_node)
 
     workflow.set_entry_point("agent")
-
-    # We now add a conditional edge
     workflow.add_conditional_edges(
         "agent",
         should_continue,
         {
-            # If `tools`, then we call the tool node.
             "continue": "tools",
-            # Otherwise we finish.
             "end": END,
         },
     )
