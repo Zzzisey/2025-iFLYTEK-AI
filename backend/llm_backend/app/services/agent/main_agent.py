@@ -15,8 +15,7 @@ from typing import (
 import websocket
 from ...core import config
 import structlog
-import base64
-import aiohttp
+from app.core.config import settings
 from pathlib import Path
 from asgiref.sync import sync_to_async
 from langchain.output_parsers import PydanticOutputParser
@@ -33,7 +32,6 @@ from langchain_core.messages import (
     trim_messages,
 )
 from langchain_community.chat_models import ChatSparkLLM
-from ...core.config import settings
 from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 from langgraph.store.redis.aio import AsyncRedisStore
 from langgraph.graph import (
@@ -65,7 +63,7 @@ class AgentGraph:
         logger.info("初始化AgentGraph")
 
         self.model = ChatSparkLLM(
-            spark_app_id="3a903efd",
+            spark_app_id=os.getenv("APP_ID"),
             api_secret=os.getenv("API_SECRET"),
             model_name="max-32k",
             api_key=os.getenv("API_KEY"),

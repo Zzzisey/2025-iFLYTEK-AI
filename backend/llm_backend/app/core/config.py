@@ -11,30 +11,16 @@ from typing import Optional
 ROOT_DIR = Path(__file__).parent.parent.parent
 ENV_FILE = ROOT_DIR / ".env"
 
-class ServiceType(str, Enum):
-    DEEPSEEK = "deepseek"
-    OLLAMA = "ollama"
 
 class Settings(BaseSettings):
     # Deepseek settings (可选)
     API_KEY: Optional[str] = None
-    BASE_URL: Optional[str] = None
-    MODEL: Optional[str] = None
+    API_SECRET: Optional[str] = None
+    APP_ID: Optional[str] = None
+    MODEL_NAME: Optional[str] = None
     
-    # Vision Model settings (可选)
-    VISION_API_KEY: Optional[str] = None
-    VISION_BASE_URL: Optional[str] = None
-    VISION_MODEL: Optional[str] = None
-    
-    # Service selection (可选)
-    CHAT_SERVICE: ServiceType = ServiceType.DEEPSEEK
-    REASON_SERVICE: ServiceType = ServiceType.OLLAMA
-    AGENT_SERVICE: ServiceType = ServiceType.DEEPSEEK
-    
-    # Search settings (可选)
-    SERPAPI_KEY: Optional[str] = None
-    SEARCH_RESULT_COUNT: int = 3
-    
+
+
     # Database settings (必需)
     DB_HOST: str = "localhost"
     DB_PORT: int = 3306

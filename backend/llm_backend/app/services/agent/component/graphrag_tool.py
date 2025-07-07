@@ -10,8 +10,7 @@ from app.services.graphrag.graphrag.config.load_config import load_config
 from app.services.graphrag.graphrag.callbacks.noop_query_callbacks import NoopQueryCallbacks
 from app.services.graphrag.graphrag.utils.storage import load_table_from_storage
 from app.services.graphrag.graphrag.storage.file_pipeline_storage import FilePipelineStorage
-from langchain.tools import StructuredTool
-from app.schemas.tool import GraphRagToolInput
+
 # 导入配置
 from app.core.config import settings
 
@@ -227,28 +226,4 @@ def create_graphrag_query_node(
             }
   
     return graphrag_query
-
-class GraphragTool:
-    """A tool for executing GraphRAG queries as a LangChain StructuredTool."""
-
-    @classmethod
-    def tool(cls) -> StructuredTool:
-        def run_graphrag_query(query: str, job_id: str = None, context: dict = None) -> str:
-            async def _run():
-                api = GraphRAGAPI()
-                # 组装查询字符串，可根据实际业务调整
-                # 这里只用query，job_id/context可用于后续扩展
-                result = await api.query_graphrag(query)
-                return str(result["response"])
-            try:
-                return asyncio.run(_run())
-            except Exception as e:
-                return f"Error executing GraphRAG query: {str(e)}"
-        return StructuredTool.from_function(
-            func=run_graphrag_query,
-            name="execute_graphrag_query",
-            description="GraphRAG知识图谱查询工具。用于岗位职责、任职要求等结构化知识的深度检索与分析。支持多种社区/实体/关系的复杂查询。",
-            args_schema=GraphRagToolInput,
-            handle_tool_error=True,
-        )
 
