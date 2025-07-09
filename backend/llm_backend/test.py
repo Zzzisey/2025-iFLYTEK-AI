@@ -16,7 +16,7 @@ async def test_react_agent():
     from app.schemas import AgentState
     # 构造一个简单的AgentState
     state = AgentState(messages=[HumanMessage(content="哈哈哈哈我不找工作")], user="test_user")
-    config = {"configurable": {"thread_id": "test_user"}}
+    config = {"configurable": {"thread_id": "1001"}}
     result = await react_agent.ainvoke(state, config)
     print("[react_agent] result:", result)
 
@@ -45,5 +45,5 @@ async def test_main_agent():
     print(f"[main_agent] history2 (conv2): {history2}")
 
 if __name__ == "__main__":
-    # asyncio.run(test_react_agent())
-    asyncio.run(test_main_agent())
+    asyncio.run(test_react_agent())
+    # asyncio.run(test_main_agent())
