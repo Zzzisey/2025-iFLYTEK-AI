@@ -36,7 +36,7 @@ pip install -r requirements.txt
 
 > 其它可选环境变量：Neo4j、Redis、JWT 等，详见 `backend/llm_backend/app/core/config.py`。
 
-**示例 `.env` 文件内容：**
+**示例 `.env.example` 文件内容：**
 
 ```
 API_SECRET=xx

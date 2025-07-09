@@ -13,20 +13,26 @@ ENV_FILE = ROOT_DIR / ".env"
 
 
 class Settings(BaseSettings):
-    # Deepseek settings (可选)
+    # settings (可选)
     API_KEY: Optional[str] = None
     API_SECRET: Optional[str] = None
     APP_ID: Optional[str] = None
-    MODEL_NAME: Optional[str] = None
+    SPARKAI_URL: Optional[str] = None
+    SPARKAI_DOMAIN: Optional[str] = None
     
-
-
-    # Database settings (必需)
+    # mysql settings (必需)
     DB_HOST: str = "localhost"
     DB_PORT: int = 3306
     DB_USER: str = "root"
     DB_PASSWORD: str = "1234"
     DB_NAME: str = "find_job"
+
+    # postres settings (必需)
+    POSTGRES_DB: str = "chat"
+    POSTGRES_USER: str = "postgres"
+    POSTGRES_PASSWORD: str = "1234"
+    POSTGRES_HOST: str = "localhost"
+    POSTGRES_PORT: int = 5432
     
     # Neo4j settings (可选)
     NEO4J_URL: str = "bolt://localhost:7687"
@@ -59,7 +65,7 @@ class Settings(BaseSettings):
     GRAPHRAG_RESPONSE_TYPE: str = "text"
     GRAPHRAG_COMMUNITY_LEVEL: int = 3
     GRAPHRAG_DYNAMIC_COMMUNITY: bool = False
-    
+
     @property
     def DATABASE_URL(self) -> str:
         return f"mysql+aiomysql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
@@ -77,9 +83,15 @@ class Settings(BaseSettings):
         """构建Neo4j连接URL"""
         return f"{self.NEO4J_URL}"
     
+    @property
+    def PSYCOPG2_DATABASE_URL(self) -> str:
+        return f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+
     class Config:
         env_file = str(ENV_FILE) if ENV_FILE.exists() else None
         env_file_encoding = "utf-8"
         case_sensitive = True
+
+
 
 settings = Settings() 
