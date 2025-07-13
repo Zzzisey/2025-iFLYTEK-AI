@@ -85,13 +85,14 @@ extract_graph:
   entity_types:  [
         "company",        # 公司
         "position",       # 岗位/职位
-        "location",       # 地点
-        "salary",         # 薪资
         "degree",         # 学历要求
-        "skill",          # 技能要求
+        "skill",          # 技术要求
+        "ability",        # 能力要求
         "experience",     # 经验要求
         "responsibility", # 工作职责
         "tag",            # 标签
+        "interview_question",
+        "interview_answer"
     ]
   max_gleanings: 1
 

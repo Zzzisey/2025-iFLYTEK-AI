@@ -28,12 +28,14 @@ Return output as a well-formed JSON-formatted string with the following format. 
         "summary": "<executive_summary>",
         "rating": <importance_rating>,
         "rating_explanation": "<rating_explanation>",
-        "findings": [{{"summary":"<insight_1_summary>", "explanation": "<insight_1_explanation"}}, {{"summary":"<insight_2_summary>", "explanation": "<insight_2_explanation"}}],
+        "findings": [{{"summary":"<insight_1_summary>", "explanation": "<insight_1_explanation>"}}, {{"summary":"<insight_2_summary>", "explanation": "<insight_2_explanation"}}],
 		"date_range": ["<date range start>", "<date range end>"],
 
     }}
 
 # Grounding Rules
+<report_title><executive_summary><rating_explanation><insight_summary><insight_explanation> must be in Chinese.
+
 Points supported by data should list their data references as follows:
 
 "This is an example sentence supported by multiple data references [Data: <dataset name> (record ids), <dataset name> (record ids)]."
@@ -61,28 +63,27 @@ id, text
 
 Output:
 
-{{
-    "title": "Enron Compliance and Risk Management Overview as of July 2000",
-    "summary": "This report delves into Enron's key departments focusing on compliance and risk management, illustrating how these entities interact within the organizational framework to uphold regulatory standards and manage financial risks effectively. The information is relevant to the company's operations around mid-2000.",
+{
+    "title": "截至2000年7月安然合规和风险管理的概述",
+    "summary": "本报告深入分析安然公司2000年中期以合规和风险管理为核心的关键部门，阐述这些实体如何在组织框架内相互作用，以维护监管标准并有效管理财务风险。",
     "rating": 9.2,
-    "rating_explanation": "The high importance rating reflects the critical roles that the Risk Management and Legal Compliance Departments play in ensuring Enron's adherence to financial and legal regulations, crucial for maintaining the company's integrity and operational stability.",
+    "rating_explanation": "高重要性评级反映了风险管理部门和法律合规部门在确保安然遵守财务和法律法规方面的关键作用，这对维护公司诚信和运营稳定性至关重要。",
     "findings": [
-        {{
-            "summary": "Risk Management Operational Scope",
-            "explanation": "The Risk Management Department at Enron plays a pivotal role in identifying, assessing, and mitigating financial risks. Their proactive approach, highlighted from the beginning of 2000, helps safeguard Enron against potential financial pitfalls and ensures continuous compliance with evolving market regulations. Effective risk management not only prevents financial anomalies but also supports the company's strategic decision-making processes.\n\n[Data: Sources (2, 3), Date_Range ((2000, 01, 01), (2000, 07, 12))]"
-        }},
-        {{
-            "summary": "Legal Compliance and Governance",
-            "explanation": "The Legal Compliance Department ensures that all Enron's operations adhere to the legal standards set by regulatory bodies. Their focus on corporate governance and contract management, noted starting Q2 2000, is crucial in maintaining Enron's reputation and operational legality, especially in managing complex contracts and corporate agreements. Their efforts underscore the commitment to upholding high legal standards and ethical practices.\n\n[Data: Source (5), Date_Range ((2000, 04, 01), (2000, 07, 12))]"
-        }},
-        {{
-            "summary": "Interdepartmental Collaboration for Compliance",
-            "explanation": "Collaboration between the Risk Management and Legal Compliance Departments, established in Q2 2000, ensures that risk mitigation strategies are legally sound and that compliance measures consider financial risks. This synergy is vital for holistic governance and has been instrumental in integrating risk management with legal compliance strategies at Enron. Enhanced interdepartmental cooperation during this period plays a crucial role in aligning the company's strategies with regulatory requirements.\n\n[Data: Sources (9), Date_Range ((2000, 04, 01), (2000, 07, 12))]"
-        }}
+        {
+            "summary": "风险管理运营范围",
+            "explanation": "安然风险管理部在识别、评估和缓解财务风险方面发挥核心作用。自2000年初实施的主动策略有效防范财务隐患，确保持续符合不断变化的市场法规。高效的风险管理不仅预防财务异常，更为公司战略决策提供支持。\n\n[数据：来源(2,3)，日期范围((2000,01,01),(2000,07,12))]"
+        },
+        {
+            "summary": "法律合规与公司治理",
+            "explanation": "法律合规部确保安然所有运营符合监管机构制定的法律标准。自2000年第二季度起重点加强的公司治理与合同管理，对维护企业声誉和运营合法性（特别是复杂合同管理）具有决定性作用。其工作体现了对高标准法律规范和道德实践的坚守。\n\n[数据：来源(5)，日期范围((2000,04,01),(2000,07,12))]"
+        },
+        {
+            "summary": "跨部门合规协作",
+            "explanation": "风险管理与法律合规部门自2000年第二季度建立的协作机制，确保风险缓释策略符合法律要求，且合规措施兼顾财务风险。这种协同效应对于整体治理至关重要，成功将风险管理与合规战略整合。该阶段强化的跨部门合作在使公司战略符合监管要求方面发挥关键作用。\n\n[数据：来源(9)，日期范围((2000,04,01),(2000,07,12))]"
+        }
     ],
     "date_range": ["2000-01-01", "2000-07-12"]
-}}
-
+}
 
 # Real Data
 
@@ -92,4 +93,10 @@ Text:
 {input_text}
 
 Output:
+
+
+# important note
+<report_title><executive_summary><rating_explanation><insight_summary><insight_explanation> must be in Chinese.
+你生成的标题、总结和发现必须是中文输出，但可以保留英文专有名词。
 """
+

@@ -50,6 +50,11 @@ from .document import (
     DocumentStatus
 )
 
+# Agent schemas
+from .agent import (
+    AgentState, RouterOutput, ToolSelectionInputState, ToolSelectionOutputState
+)
+
 # Common schemas
 from .common import (
     ResponseBase, PaginatedResponse, ErrorResponse, SuccessResponse,
@@ -83,6 +88,9 @@ __all__ = [
     
     # Document
     "DocumentBase", "DocumentCreate", "DocumentUpdate", "DocumentResponse", "DocumentStatus",
+    
+    # Agent
+    "AgentState", "RouterOutput", "ToolSelectionInputState", "ToolSelectionOutputState",
     
     # Common
     "ResponseBase", "PaginatedResponse", "ErrorResponse", "SuccessResponse",
