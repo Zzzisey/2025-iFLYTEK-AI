@@ -57,56 +57,57 @@ from app.models.message import Message as MessageModel, MessageType as MessageTy
 from app.models.conversation import Conversation
 import datetime
 from dotenv import load_dotenv
-load_dotenv() 
-logger = structlog.get_logger(__name__)
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.future import select
 
 router = APIRouter()
+load_dotenv() 
+logger = structlog.get_logger(__name__)
 
-@router.post("/api/v1/chat/conversation")
-async def create_conversation(request: Request):
-    try:
-        data = await request.json()
-        user_id = data.get("user_id")
-        async with AsyncSessionLocal() as session:
-            conv = Conversation(user_id=user_id)
-            session.add(conv)
-            await session.commit()
-            await session.refresh(conv)
-            return {"conversation_id": conv.id}
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"message": str(e)})
+# @router.post("/api/v1/chat/conversation")
+# async def create_conversation(request: Request):
+#     try:
+#         data = await request.json()
+#         user_id = data.get("user_id")
+#         async with AsyncSessionLocal() as session:
+#             conv = Conversation(user_id=user_id)
+#             session.add(conv)
+#             await session.commit()
+#             await session.refresh(conv)
+#             return {"conversation_id": conv.id}
+#     except Exception as e:
+#         return JSONResponse(status_code=500, content={"message": str(e)})
 
-@router.post("/api/v1/chat/message")
-async def chat_message(request: Request):
-    try:
-        data = await request.json()
-        message = data["message"]
-        user_id = data["user_id"]
-        conversation_id = int(data["conversation_id"])
-        mode = data.get("mode")
-        jobs = data.get("jobs")
-        folders = data.get("folders")
+# @router.post("/api/v1/chat/message")
+# async def chat_message(request: Request):
+#     try:
+#         data = await request.json()
+#         message = data["message"]
+#         user_id = data["user_id"]
+#         conversation_id = int(data["conversation_id"])
+#         mode = data.get("mode")
+#         jobs = data.get("jobs")
+#         folders = data.get("folders")
 
-        response = await get_graph_instance().process_message(
-            message, user_id, conversation_id, mode, jobs, folders
-        )
-        # 查询最新 AI 消息的时间戳
-        async with AsyncSessionLocal() as session:
-            result = await session.execute(
-                select(MessageModel).where(
-                    MessageModel.conversation_id == conversation_id,
-                    MessageModel.sender == "assistant"
-                ).order_by(MessageModel.sent_time.desc())
-            )
-            ai_msg = result.scalars().first()
-            timestamp = ai_msg.sent_time.isoformat() if ai_msg else None
+#         response = await get_graph_instance().process_message(
+#             message, user_id, conversation_id, mode, jobs, folders
+#         )
+#         # 查询最新 AI 消息的时间戳
+#         async with AsyncSessionLocal() as session:
+#             result = await session.execute(
+#                 select(MessageModel).where(
+#                     MessageModel.conversation_id == conversation_id,
+#                     MessageModel.sender == "assistant"
+#                 ).order_by(MessageModel.sent_time.desc())
+#             )
+#             ai_msg = result.scalars().first()
+#             timestamp = ai_msg.sent_time.isoformat() if ai_msg else None
 
-        return {"reply": response, "timestamp": timestamp}
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"message": str(e)})
+#         return {"reply": response, "timestamp": timestamp}
+#     except Exception as e:
+#         return JSONResponse(status_code=500, content={"message": str(e)})
 
 
 class AgentGraph:
@@ -116,6 +117,7 @@ class AgentGraph:
         logger.info("初始化AgentGraph")
 
         self.model = ChatSparkLLM(
+            streaming=True,
             spark_app_id=os.getenv("APP_ID"),
             spark_api_secret=os.getenv("API_SECRET"),
             spark_api_key=os.getenv("API_KEY"),
@@ -458,6 +460,74 @@ class AgentGraph:
         except Exception as e:
             logger.error("Error extracting response from agent output", error=e, traceback=traceback.format_exc())
             return None
+
+    async def process_message_stream(self, message: str, user_id: int, conversation_id: int, mode: str = None, jobs: list = None, folders: list = None):
+        """
+        先完整跑 agent graph，拿到最终回复，再用 LLM 的 stream 方法流式输出该回复。
+        """
+        try:
+            logger.info("Processing message (stream, agent graph first)", message=message, conversation_id=conversation_id)
+
+            # 拼接上下文
+            context = ""
+            if mode == "job" and jobs:
+                context = f"\n[岗位ID]: {','.join([str(j) for j in jobs])}"
+            elif mode == "folder" and folders:
+                context = f"\n[文件夹ID]: {','.join([str(f) for f in folders])}"
+
+            # 1. 写入用户消息到 MySQL
+            async with AsyncSessionLocal() as session:
+                conv = await session.get(Conversation, conversation_id)
+                if not conv:
+                    raise Exception(f"Conversation {conversation_id} not found")
+                user_msg = MessageModel(
+                    conversation_id=conversation_id,
+                    sender=str(user_id),
+                    content=message,
+                    message_type=MessageTypeEnum.TEXT,
+                    sent_time=datetime.datetime.utcnow(),
+                )
+                session.add(user_msg)
+                await session.commit()
+
+            # 2. 跑完整个 agent graph，拿到最终回复
+            result = await self.invoke(message + context, user_id, conversation_id)
+            response = self.extract_response(result)
+
+            if not response:
+                logger.warning("No response generated for message (agent graph)")
+                yield "[ERROR] Agent未生成回复。"
+                return
+
+            # 3. 用 LLM 的 stream 方法流式输出最终回复
+            full_response = ""
+            for chunk in (response):
+                content = getattr(chunk, "content", str(chunk))
+                full_response += content
+                yield content
+
+            # 4. 流式结束后写入 AI 回复到 MySQL
+            if full_response:
+                async with AsyncSessionLocal() as session:
+                    conv = await session.get(Conversation, conversation_id)
+                    if not conv:
+                        raise Exception(f"Conversation {conversation_id} not found")
+                    ai_msg = MessageModel(
+                        conversation_id=conversation_id,
+                        sender="assistant",
+                        content=full_response,
+                        message_type=MessageTypeEnum.TEXT,
+                        sent_time=datetime.datetime.utcnow(),
+                    )
+                    session.add(ai_msg)
+                    await session.commit()
+                logger.info("Streamed message processed and saved (agent graph)", response=full_response)
+            else:
+                logger.warning("No response generated for streamed message (agent graph)")
+
+        except Exception as e:
+            logger.error("Error processing streamed message (agent graph)", error=e, traceback=traceback.format_exc())
+            yield "[ERROR] " + str(e)
 
     async def process_message(self, message: str, user_id: int, conversation_id: int, mode: str = None, jobs: list = None, folders: list = None) -> Optional[str]:
         """Process a message and return just the response.

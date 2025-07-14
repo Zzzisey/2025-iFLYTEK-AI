@@ -9,7 +9,10 @@ import { Send, Paperclip, FileText, HelpCircle, TrendingUp, Target, Lightbulb, S
 import type { JobFile, JobFolder } from "@/types/job"
 import { useAuth } from "@/hooks/AuthContext"
 import { v4 as uuidv4 } from "uuid"
-import { apiRequest, sendChatMessage } from "@/lib/api";
+import { apiRequest, sendChatMessage, sendChatMessageStream } from "@/lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { getConversations, getConversationMessages } from "@/lib/api"
+import ReactMarkdown from "react-markdown"
 
 interface FixedChatPanelProps {
   draggedItems: { type: "jobs" | "folder"; jobs: JobFile[]; folder?: JobFolder } | null
@@ -61,6 +64,7 @@ export function FixedChatPanel({
   ])
   const [inputValue, setInputValue] = useState("")
   const [isDragOver, setIsDragOver] = useState(false)
+  const [isSending, setIsSending] = useState(false)
 
   const currentMode = analysisState?.mode || "global"
   const analysisJobs = analysisState?.jobs || []
@@ -190,13 +194,14 @@ export function FixedChatPanel({
   }, [conversationId])
 
   const sendMessage = async (content: string) => {
-    if (!content.trim() || !user?.id || conversationId === null) return
+    if (!content.trim() || !user?.id || conversationId === null || isSending) return
+    setIsSending(true)
 
     const userMessage: Message = {
       id: Date.now().toString(),
       type: "user",
       content: content.trim(),
-      timestamp: new Date(), // 发送前先用本地时间，后续用后端返回的时间覆盖
+      timestamp: new Date(),
       mode: currentMode,
       jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
       folderInfo: mainFolder || undefined,
@@ -214,57 +219,57 @@ export function FixedChatPanel({
       folders = analysisFolders.map((folder) => String(folder.id))
     }
 
-    // 发送到后端
+    // 流式 assistant 消息
+    const assistantMsgId = (Date.now() + 1).toString()
+    const assistantMessage: Message = {
+      id: assistantMsgId,
+      type: "assistant",
+      content: "",
+      timestamp: new Date(),
+      mode: currentMode,
+      jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
+      folderInfo: mainFolder || undefined,
+    }
+    setMessages((prev) => [...prev, assistantMessage])
+
     try {
-      const data = await sendChatMessage({
+      const stream = await sendChatMessageStream({
         message: content.trim(),
         mode: currentMode,
         jobs,
         folders,
-        user: String(user.id), // 强制转为字符串
-        conversation_id: String(conversationId), // 强制转为字符串
-      });
-      if (data.reply) {
-        // 用后端返回的时间戳
-        const aiMessage: Message = {
-          id: (Date.now() + 1).toString(),
-          type: "assistant",
-          content: data.reply,
-          timestamp: data.timestamp ? new Date(data.timestamp) : new Date(),
-          mode: currentMode,
-          jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
-          folderInfo: mainFolder || undefined,
-        }
-        setMessages((prev) => [...prev, aiMessage])
-      } else {
-        // 错误处理
-        const errorMsg = data.message || "AI 服务暂时不可用，请稍后再试。"
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: (Date.now() + 1).toString(),
-            type: "assistant",
-            content: errorMsg,
-            timestamp: new Date(),
-            mode: currentMode,
-            jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
-            folderInfo: mainFolder || undefined,
-          },
-        ])
+        user: String(user.id),
+        conversation_id: String(conversationId),
+      })
+      let fullReply = ""
+      for await (const chunk of stream) {
+        fullReply += chunk
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMsgId ? { ...msg, content: fullReply } : msg
+          )
+        )
       }
+      // 最终时间戳可用当前时间
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantMsgId ? { ...msg, timestamp: new Date() } : msg
+        )
+      )
+      setIsSending(false)
     } catch (e: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          type: "assistant",
-          content: "AI 服务暂时不可用，请稍后再试。\n" + (e.message || e),
-          timestamp: new Date(),
-          mode: currentMode,
-          jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
-          folderInfo: mainFolder || undefined,
-        },
-      ])
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantMsgId
+            ? {
+                ...msg,
+                content: "AI 服务暂时不可用，请稍后再试。\n" + (e.message || e),
+                timestamp: new Date(),
+              }
+            : msg
+        )
+      )
+      setIsSending(false)
     }
   }
 
@@ -284,9 +289,64 @@ export function FixedChatPanel({
     setConversationId(null) // 触发 useEffect 重新创建新会话
   }
 
+  // 历史对话弹窗
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyList, setHistoryList] = useState<any[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historySearch, setHistorySearch] = useState("")
+  const [historyError, setHistoryError] = useState("")
+
+  // 获取历史对话
+  const fetchHistory = async () => {
+    setHistoryLoading(true)
+    setHistoryError("")
+    try {
+      const res = await getConversations()
+      setHistoryList(res.conversations || [])
+    } catch (e: any) {
+      setHistoryError(e.message || "获取历史对话失败")
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
+  // 打开历史对话弹窗
   const handleHistoryClick = () => {
-    // 预留：弹出历史对话列表
-    alert("历史对话功能开发中...")
+    setHistoryOpen(true)
+    fetchHistory()
+  }
+
+  // 切换会话
+  const handleSelectConversation = async (conv: any) => {
+    setHistoryOpen(false)
+    setConversationId(conv.id)
+    // 拉取消息摘要
+    try {
+      const msgRes = await getConversationMessages(conv.id)
+      // 只取前10条
+      const msgs = (msgRes.messages || []).slice(0, 10)
+      // 转换为 Message[]
+      setMessages(
+        msgs.map((m: any) => ({
+          id: String(m.id),
+          type: m.sender === "user" ? "user" : "assistant",
+          content: m.content,
+          timestamp: new Date(m.sent_time),
+          mode: m.mode || "global",
+        }))
+      )
+    } catch (e) {
+      setMessages([
+        {
+          id: "1",
+          type: "assistant",
+          content: "加载历史消息失败",
+          timestamp: new Date(),
+          mode: "global",
+        },
+      ])
+    }
+    onAnalysisStateChange(null)
   }
 
   const switchToGlobalMode = () => {
@@ -482,7 +542,30 @@ export function FixedChatPanel({
                   </Badge>
                 </div>
               )}
-              <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+              <p className="text-sm whitespace-pre-wrap">
+                {message.type === "assistant" && message.content === "" ? (
+                  "思考中..."
+                ) : message.type === "assistant" ? (
+                  <ReactMarkdown
+                    components={{
+                      h1: ({node, ...props}) => <h1 className="text-lg font-bold mt-2 mb-1" {...props} />,
+                      h2: ({node, ...props}) => <h2 className="text-base font-semibold mt-2 mb-1" {...props} />,
+                      h3: ({node, ...props}) => <h3 className="text-base font-semibold mt-2 mb-1" {...props} />,
+                      ul: ({node, ...props}) => <ul className="list-disc pl-5 my-1" {...props} />,
+                      ol: ({node, ...props}) => <ol className="list-decimal pl-5 my-1" {...props} />,
+                      li: ({node, ...props}) => <li className="mb-0.5" {...props} />,
+                      strong: ({node, ...props}) => <strong className="font-bold" {...props} />,
+                      code: ({node, ...props}) => <code className="bg-gray-100 px-1 rounded text-xs" {...props} />,
+                      p: ({node, ...props}) => <p className="mb-1" {...props} />,
+                      a: ({node, ...props}) => <a className="text-blue-600 underline" target="_blank" rel="noopener noreferrer" {...props} />,
+                    }}
+                  >
+                    {message.content}
+                  </ReactMarkdown>
+                ) : (
+                  message.content
+                )}
+              </p>
               <p
                 className={`text-xs mt-1 ${
                   message.type === "user"
@@ -512,6 +595,7 @@ export function FixedChatPanel({
               size="sm"
               className="flex-shrink-0 text-xs px-3 py-1"
               onClick={() => sendMessage(action.action)}
+              disabled={isSending}
             >
               <action.icon className="w-3 h-3 mr-1" />
               {action.text}
@@ -534,16 +618,57 @@ export function FixedChatPanel({
               onChange={(e) => setInputValue(e.target.value)}
               onKeyPress={(e) => e.key === "Enter" && sendMessage(inputValue)}
               className="pr-10"
+              disabled={isSending}
             />
-            <Button variant="ghost" size="sm" className="absolute right-1 top-1/2 transform -translate-y-1/2">
+            <Button variant="ghost" size="sm" className="absolute right-1 top-1/2 transform -translate-y-1/2" disabled={isSending}>
               <Paperclip className="w-4 h-4" />
             </Button>
           </div>
-          <Button onClick={() => sendMessage(inputValue)}>
+          <Button onClick={() => sendMessage(inputValue)} disabled={isSending}>
             <Send className="w-4 h-4" />
           </Button>
         </div>
       </div>
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="max-w-xl w-full">
+          <DialogHeader>
+            <DialogTitle>历史对话</DialogTitle>
+          </DialogHeader>
+          <div className="mb-2">
+            <Input
+              placeholder="搜索对话..."
+              value={historySearch}
+              onChange={e => setHistorySearch(e.target.value)}
+              className="mb-2"
+            />
+          </div>
+          <div className="max-h-80 overflow-y-auto space-y-2">
+            {historyLoading ? (
+              <div className="text-center text-gray-400 py-8">加载中...</div>
+            ) : historyError ? (
+              <div className="text-center text-red-500 py-8">{historyError}</div>
+            ) : historyList.length === 0 ? (
+              <div className="text-center text-gray-400 py-8">暂无历史对话</div>
+            ) : (
+              historyList
+                .filter(c => !historySearch || String(c.id).includes(historySearch))
+                .map(conv => (
+                  <div
+                    key={conv.id}
+                    className="p-3 rounded-lg border hover:bg-gray-50 cursor-pointer"
+                    onClick={() => handleSelectConversation(conv)}
+                  >
+                    <div className="font-medium text-base text-gray-900 truncate">对话 {conv.id}</div>
+                    <div className="text-xs text-gray-500 truncate mt-1" style={{fontSize:'13px',lineHeight:'18px',maxWidth:'100%'}}>
+                      {/* 这里可扩展为摘要，现只显示创建时间 */}
+                      {conv.created_at ? new Date(conv.created_at).toLocaleString() : ""}
+                    </div>
+                  </div>
+                ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

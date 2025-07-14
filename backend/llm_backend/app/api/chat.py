@@ -1,10 +1,14 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional
-from app.services.agent.main_agent import get_graph_instance
+from app.services.agent.stream_agent import StreamAgentGraph  # 新增导入
 from app.schemas.agent import AgentState
+from fastapi.responses import StreamingResponse
 
 router = APIRouter()
+
+# 全局单例
+stream_agent_graph = StreamAgentGraph()
 
 class ChatMessageRequest(BaseModel):
     message: str
@@ -19,11 +23,27 @@ class ChatMessageResponse(BaseModel):
     mode: str
     conversation_id: str
 
+@router.post("/message/stream")
+async def chat_message_stream(req: ChatMessageRequest):
+    """
+    流式返回 AI 回复，直接对接 StreamAgentGraph
+    """
+    async def event_stream():
+        async for chunk in stream_agent_graph.stream_invoke(
+            req.message,
+            user=req.user,
+            conversation_id=req.conversation_id,
+        ):
+            yield chunk
+    return StreamingResponse(event_stream(), media_type="text/plain")
+
+
 @router.post("/message", response_model=ChatMessageResponse)
 async def chat_message(req: ChatMessageRequest):
     try:
+        # 这里保留原有 main_agent 的同步回复逻辑
+        from app.services.agent.main_agent import get_graph_instance
         agent = await get_graph_instance()
-        # 只传递 id 数组
         response = await agent.process_message(
             req.message,
             user_id=req.user,

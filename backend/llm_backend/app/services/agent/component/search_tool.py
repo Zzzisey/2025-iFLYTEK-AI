@@ -2,7 +2,8 @@ from typing import Any, Callable, Coroutine, Dict, List
 import os
 import requests
 import asyncio
-
+from dotenv import load_dotenv
+load_dotenv() 
 BOCHA_API_KEY = os.getenv("BOCHA_API_KEY")
 from app.schemas.agent import AgentState
 async def bocha_websearch_api(task: str, count: int = 10) -> Dict[str, Any]:
@@ -77,11 +78,14 @@ def create_search_query_node() -> Callable[[Dict[str, Any]], Coroutine[Any, Any,
         formatted = []
         for item in results:
             idx = item.get("index", "")
+            url = item.get("url","")
             title = item.get("title", "")
             summary = item.get("summary", "")
             if summary:
-                formatted.append(f"[{idx}] {title}\n{summary}")
+                formatted.append(f"[{idx}] {title}\n{url}\n{summary}")
         joined = "\n---\n".join(formatted)
+        if joined=="":
+            errors.append("查询内容为空")
         return joined
     return search_query
 

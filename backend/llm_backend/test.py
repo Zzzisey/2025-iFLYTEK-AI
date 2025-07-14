@@ -16,7 +16,7 @@ async def test_react_agent():
     from app.services.agent.react_agent import react_agent
     from app.schemas import AgentState
     # 构造一个简单的AgentState
-    state = AgentState(messages=[HumanMessage(content="多益网络的最新社交媒体网络评价怎么样？")], user="test_user")
+    state = AgentState(messages=[HumanMessage(content="多益网络在牛客网评价怎么样？")], user="test_user")
     config = {"configurable": {"thread_id": "1005"}}
     result = await react_agent.ainvoke(state, config)
     print("[react_agent] result:", result)
