@@ -46,5 +46,5 @@ async def test_main_agent():
     print(f"[main_agent] history2 (conv2): {history2}")
 
 if __name__ == "__main__":
-    # asyncio.run(test_react_agent())
-    asyncio.run(test_main_agent())
+    asyncio.run(test_react_agent())
+    # asyncio.run(test_main_agent())

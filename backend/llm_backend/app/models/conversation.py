@@ -17,17 +17,15 @@ class Conversation(Base):
     """
     __tablename__ = "conversation"
 
-    id = Column(BigInteger, primary_key=True, comment="对话唯一ID")
+    id = Column(BigInteger, 
+        primary_key=True, 
+        autoincrement=True,
+        comment="对话唯一ID")
     user_id = Column(
         Integer, 
         ForeignKey("users.id", ondelete="CASCADE"), 
         nullable=False,
         comment="用户ID（关联USER表）"
-    )
-    conversation_type = Column(
-        Enum(ConversationType),
-        nullable=False,
-        comment="对话类型"
     )
     status = Column(
         String(20), 
@@ -37,7 +35,7 @@ class Conversation(Base):
     )
     has_attachments = Column(
         Boolean,
-        nullable=False,
+        nullable=True,
         comment="是否有附件（布尔值）"
     )
     create_time = Column(

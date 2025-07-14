@@ -52,8 +52,61 @@ from ...schemas.agent import (
 from .react_agent import react_agent
 from . import utils
 from . import prompt
-
+from app.core.database import AsyncSessionLocal
+from app.models.message import Message as MessageModel, MessageType as MessageTypeEnum
+from app.models.conversation import Conversation
+import datetime
+from dotenv import load_dotenv
+load_dotenv() 
 logger = structlog.get_logger(__name__)
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.future import select
+
+router = APIRouter()
+
+@router.post("/api/v1/chat/conversation")
+async def create_conversation(request: Request):
+    try:
+        data = await request.json()
+        user_id = data.get("user_id")
+        async with AsyncSessionLocal() as session:
+            conv = Conversation(user_id=user_id)
+            session.add(conv)
+            await session.commit()
+            await session.refresh(conv)
+            return {"conversation_id": conv.id}
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"message": str(e)})
+
+@router.post("/api/v1/chat/message")
+async def chat_message(request: Request):
+    try:
+        data = await request.json()
+        message = data["message"]
+        user_id = data["user_id"]
+        conversation_id = int(data["conversation_id"])
+        mode = data.get("mode")
+        jobs = data.get("jobs")
+        folders = data.get("folders")
+
+        response = await get_graph_instance().process_message(
+            message, user_id, conversation_id, mode, jobs, folders
+        )
+        # 查询最新 AI 消息的时间戳
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(
+                select(MessageModel).where(
+                    MessageModel.conversation_id == conversation_id,
+                    MessageModel.sender == "assistant"
+                ).order_by(MessageModel.sent_time.desc())
+            )
+            ai_msg = result.scalars().first()
+            timestamp = ai_msg.sent_time.isoformat() if ai_msg else None
+
+        return {"reply": response, "timestamp": timestamp}
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"message": str(e)})
 
 
 class AgentGraph:
@@ -68,7 +121,7 @@ class AgentGraph:
             spark_api_key=os.getenv("API_KEY"),
             spark_llm_domain="4.0Ultra",
             temperature=0.2,
-            request_timeout=120
+            request_timeout=120,
         )
         self.conn_pool = None
         self.checkpointer = None
@@ -314,14 +367,14 @@ class AgentGraph:
             logger.error("Error building agent graph", error=e, traceback=traceback.format_exc())
             raise
 
-    async def invoke(self, message: str, user: Any, conversation_id: int) -> Dict[str, Any]:
+    async def invoke(self, message: str, user: Any, conversation_id: str) -> Dict[str, Any]:
         """
         Invoke the agent graph for a specific conversation (thread).
 
         Args:
             message: The message to process.
             user: The user who sent the message.
-            conversation_id: The conversation (thread) id for this message.
+            conversation_id: The conversation (thread) id for this message. (str)
 
         Returns:
             The result of the agent graph invocation.
@@ -349,18 +402,6 @@ class AgentGraph:
             result = await self.graph.ainvoke(initial_state, config)
 
             logger.info("Agent graph execution completed successfully")
-
-            # 处理数据集相关
-            # Create and track the background task
-            # task = asyncio.create_task(self._background_add_example(result))
-            # Ensure the task is not garbage collected
-            # task.add_done_callback(
-            #     lambda t: logger.info(
-            #         "Background task completed"
-            #         if not t.exception()
-            #         else logger.error("Background task failed", error=t.exception())
-            #     )
-            # )
             return result
         except RuntimeError as e:
             logger.error("Runtime error in agent graph", error=e, traceback=traceback.format_exc())
@@ -418,15 +459,16 @@ class AgentGraph:
             logger.error("Error extracting response from agent output", error=e, traceback=traceback.format_exc())
             return None
 
-    async def process_message(self, message: str, user: User, conversation_id: int) -> Optional[str]:
+    async def process_message(self, message: str, user_id: int, conversation_id: int, mode: str = None, jobs: list = None, folders: list = None) -> Optional[str]:
         """Process a message and return just the response.
-
-        This is a convenience method that combines invoke() and extract_response().
 
         Args:
             message: The message to process.
             user: The user who sent the message.
-            conversation_id: The conversation (thread) id for this message.
+            conversation_id: The conversation (thread) id for this message. (str)
+            mode: 分析模式
+            jobs: 岗位id列表
+            folders: 文件夹id列表
 
         Returns:
             Optional[str]: The content of the last AI message, or None if no AI message is found.
@@ -437,13 +479,51 @@ class AgentGraph:
         try:
             logger.info("Processing message", message=message, conversation_id=conversation_id)
 
+            # 拼接上下文
+            context = ""
+            if mode == "job" and jobs:
+                context = f"\n[岗位ID]: {','.join([str(j) for j in jobs])}"
+            elif mode == "folder" and folders:
+                context = f"\n[文件夹ID]: {','.join([str(f) for f in folders])}"
+            # global 模式 context 为空
+
+            # 1. 写入用户消息到 MySQL
+            async with AsyncSessionLocal() as session:
+                # 检查 conversation 是否存在
+                conv = await session.get(Conversation, conversation_id)
+                if not conv:
+                    raise Exception(f"Conversation {conversation_id} not found")
+                user_msg = MessageModel(
+                    conversation_id=conversation_id,
+                    sender=str(user_id),
+                    content=message,
+                    message_type=MessageTypeEnum.TEXT,
+                    sent_time=datetime.datetime.utcnow(),
+                )
+                session.add(user_msg)
+                await session.commit()
+
             # Invoke the graph
-            result = await self.invoke(message, user, conversation_id)
+            result = await self.invoke(message + context, user_id, conversation_id)
 
             # Extract the response
             response = self.extract_response(result)
 
+            # 2. 写入 AI 回复到 MySQL
             if response:
+                async with AsyncSessionLocal() as session:
+                    conv = await session.get(Conversation, conversation_id)
+                    if not conv:
+                        raise Exception(f"Conversation {conversation_id} not found")
+                    ai_msg = MessageModel(
+                        conversation_id=conversation_id,
+                        sender="assistant",
+                        content=response,
+                        message_type=MessageTypeEnum.TEXT,
+                        sent_time=datetime.datetime.utcnow(),
+                    )
+                    session.add(ai_msg)
+                    await session.commit()
                 logger.info("Message processed successfully", response=response)
             else:
                 logger.warning("No response generated for message")
@@ -453,11 +533,11 @@ class AgentGraph:
             logger.error("Error processing message", error=e, traceback=traceback.format_exc())
             raise
 
-    async def get_chat_history(self, conversation_id: int) -> List[BaseMessage]:
+    async def get_chat_history(self, conversation_id: str) -> List[BaseMessage]:
         """Retrieve the chat history for a given conversation (thread) ID.
 
         Args:
-            conversation_id: The ID of the conversation (thread) to fetch history for.
+            conversation_id: The ID of the conversation (thread) to fetch history for. (str)
 
         Returns:
             List[BaseMessage]: List of chat messages in the conversation history.
@@ -504,11 +584,11 @@ class AgentGraph:
             logger.error("Failed to fetch chat history", type="error", error=str(e), traceback=traceback.format_exc())
             raise
 
-    async def clear_chat_history(self, conversation_id: int) -> None:
+    async def clear_chat_history(self, conversation_id: str) -> None:
         """Clear all chat history for a given conversation (thread) ID.
 
         Args:
-            conversation_id: The ID of the conversation (thread) to clear history for.
+            conversation_id: The ID of the conversation (thread) to clear history for. (str)
 
         Raises:
             Exception: If there's an error clearing the chat history.

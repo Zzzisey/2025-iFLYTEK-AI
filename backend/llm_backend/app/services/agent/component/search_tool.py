@@ -59,7 +59,7 @@ def create_search_query_node() -> Callable[[Dict[str, Any]], Coroutine[Any, Any,
         执行Bocha Web Search查询并返回结果。
         """
         task = params.get("task", "")
-        count = 3
+        count = 5
         errors = []
         results = []
         if not task:

@@ -29,7 +29,8 @@ import json
 from langgraph.graph import END
 import os
 import re
-
+from dotenv import load_dotenv
+load_dotenv() 
 # 配置结构化日志记录器
 logger = structlog.get_logger(__name__)
 
@@ -140,9 +141,10 @@ async def analyze_node(state: AgentState) -> AgentState:
         parsed = json.loads(content)
         update_fields = extract_fields(parsed)
         logger.info("[react_agent] analyze_node: parsed fields", **update_fields)
-
-        # 用解析结果更新 AgentState
-        return state.model_copy(update=update_fields)
+        # 追加 AI 消息到 messages
+        ai_msg = AIMessage(content=update_fields.get("answer") or output.content)
+        new_messages = state.messages + [ai_msg]
+        return state.model_copy(update={**update_fields, "messages": new_messages})
     except Exception as e:
         logger.error("[react_agent] analyze_node: failed to parse output", error=str(e), raw_output=output.content)
         print("[DEBUG] LLM原始输出:", output.content)
@@ -151,12 +153,18 @@ async def analyze_node(state: AgentState) -> AgentState:
             if json_strs:
                 parsed = json.loads(json_strs[0])
                 update_fields = extract_fields(parsed)
-                return state.model_copy(update=update_fields)
+                ai_msg = AIMessage(content=update_fields.get("answer") or output.content)
+                new_messages = state.messages + [ai_msg]
+                return state.model_copy(update={**update_fields, "messages": new_messages})
             else:
-                return state.model_copy(update={"answer": output.content, "tool_calls": None})
+                ai_msg = AIMessage(content=output.content)
+                new_messages = state.messages + [ai_msg]
+                return state.model_copy(update={"answer": output.content, "tool_calls": None, "messages": new_messages})
         except Exception as e2:
             logger.error("[react_agent] analyze_node: regex parse also failed", error=str(e2), raw_output=output.content)
-        return state.model_copy(update={"answer": "[格式错误] LLM输出无法解析为JSON，请优化prompt或检查LLM输出。", "tool_calls": None})
+        ai_msg = AIMessage(content="[格式错误] LLM输出无法解析为JSON，请优化prompt或检查LLM输出。")
+        new_messages = state.messages + [ai_msg]
+        return state.model_copy(update={"answer": "[格式错误] LLM输出无法解析为JSON，请优化prompt或检查LLM输出。", "tool_calls": None, "messages": new_messages})
 
 async def tool_router(state: AgentState) -> AgentState:
     """

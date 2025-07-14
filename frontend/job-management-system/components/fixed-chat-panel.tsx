@@ -1,12 +1,15 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Send, Paperclip, FileText, HelpCircle, TrendingUp, Target, Lightbulb, Sparkles, X, Plus, Clock } from "lucide-react"
 import type { JobFile, JobFolder } from "@/types/job"
+import { useAuth } from "@/hooks/AuthContext"
+import { v4 as uuidv4 } from "uuid"
+import { apiRequest, sendChatMessage } from "@/lib/api";
 
 interface FixedChatPanelProps {
   draggedItems: { type: "jobs" | "folder"; jobs: JobFile[]; folder?: JobFolder } | null
@@ -45,6 +48,7 @@ export function FixedChatPanel({
   analysisState,
   onAnalysisStateChange,
 }: FixedChatPanelProps) {
+  const { user } = useAuth()
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "1",
@@ -159,14 +163,40 @@ export function FixedChatPanel({
     ],
   }
 
-  const sendMessage = (content: string) => {
-    if (!content.trim()) return
+  // conversationId 由后端生成
+  const [conversationId, setConversationId] = useState<number | null>(null)
+
+  // 新增：初始化新会话时从后端获取 conversation_id
+  const startNewConversation = async () => {
+    try {
+      const data = await apiRequest("/chat/conversation/", {
+        method: "POST"
+      });
+      if (data.conversation_id) {
+        setConversationId(data.conversation_id)
+      } else {
+        throw new Error(data.message || "无法创建新会话")
+      }
+    } catch (e: any) {
+      alert("新会话创建失败: " + (e.message || e))
+    }
+  }
+
+  // 首次加载时自动创建新会话
+  useEffect(() => {
+    if (conversationId === null) {
+      startNewConversation()
+    }
+  }, [conversationId])
+
+  const sendMessage = async (content: string) => {
+    if (!content.trim() || !user?.id || conversationId === null) return
 
     const userMessage: Message = {
       id: Date.now().toString(),
       type: "user",
       content: content.trim(),
-      timestamp: new Date(),
+      timestamp: new Date(), // 发送前先用本地时间，后续用后端返回的时间覆盖
       mode: currentMode,
       jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
       folderInfo: mainFolder || undefined,
@@ -175,29 +205,67 @@ export function FixedChatPanel({
     setMessages((prev) => [...prev, userMessage])
     setInputValue("")
 
-    // 模拟AI回复
-    setTimeout(() => {
-      let responseContent = ""
-      if (currentMode === "job") {
-        const jobNames = analysisJobs.map((job) => `${job.company}-${job.position}`).join(", ")
-        responseContent = `基于岗位：${jobNames}，我来为你分析："${content.trim()}"`
-      } else if (currentMode === "folder") {
-        responseContent = `基于${mainFolder?.name}分类的${analysisJobs.length}个岗位，我来为你分析："${content.trim()}"`
-      } else {
-        responseContent = `基于你的所有求职数据，我来为你分析："${content.trim()}"`
-      }
+    // 构造请求体
+    let jobs = undefined
+    let folders = undefined
+    if (currentMode === "job") {
+      jobs = analysisJobs.map((job) => String(job.id))
+    } else if (currentMode === "folder") {
+      folders = analysisFolders.map((folder) => String(folder.id))
+    }
 
-      const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        type: "assistant",
-        content: responseContent,
-        timestamp: new Date(),
+    // 发送到后端
+    try {
+      const data = await sendChatMessage({
+        message: content.trim(),
         mode: currentMode,
-        jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
-        folderInfo: mainFolder || undefined,
+        jobs,
+        folders,
+        user: String(user.id), // 强制转为字符串
+        conversation_id: String(conversationId), // 强制转为字符串
+      });
+      if (data.reply) {
+        // 用后端返回的时间戳
+        const aiMessage: Message = {
+          id: (Date.now() + 1).toString(),
+          type: "assistant",
+          content: data.reply,
+          timestamp: data.timestamp ? new Date(data.timestamp) : new Date(),
+          mode: currentMode,
+          jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
+          folderInfo: mainFolder || undefined,
+        }
+        setMessages((prev) => [...prev, aiMessage])
+      } else {
+        // 错误处理
+        const errorMsg = data.message || "AI 服务暂时不可用，请稍后再试。"
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: (Date.now() + 1).toString(),
+            type: "assistant",
+            content: errorMsg,
+            timestamp: new Date(),
+            mode: currentMode,
+            jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
+            folderInfo: mainFolder || undefined,
+          },
+        ])
       }
-      setMessages((prev) => [...prev, aiMessage])
-    }, 1000)
+    } catch (e: any) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: (Date.now() + 1).toString(),
+          type: "assistant",
+          content: "AI 服务暂时不可用，请稍后再试。\n" + (e.message || e),
+          timestamp: new Date(),
+          mode: currentMode,
+          jobInfo: analysisJobs.length > 0 ? analysisJobs : undefined,
+          folderInfo: mainFolder || undefined,
+        },
+      ])
+    }
   }
 
   // 新对话功能
@@ -213,6 +281,7 @@ export function FixedChatPanel({
   const handleNewChat = () => {
     setMessages([welcomeMessage])
     onAnalysisStateChange(null)
+    setConversationId(null) // 触发 useEffect 重新创建新会话
   }
 
   const handleHistoryClick = () => {
@@ -224,7 +293,8 @@ export function FixedChatPanel({
     onAnalysisStateChange(null)
   }
 
-  const removeJob = (jobId: string) => {
+  // 修正 id 类型为 number
+  const removeJob = (jobId: number) => {
     if (!analysisState) return
 
     const updatedJobs = analysisJobs.filter((job) => job.id !== jobId)
@@ -238,12 +308,12 @@ export function FixedChatPanel({
     }
   }
 
-  const removeFolder = (folderId: string) => {
+  const removeFolder = (folderId: number) => {
     if (!analysisState || !analysisFolders.length) return
     // 移除该文件夹
     const updatedFolders = analysisFolders.filter((f) => f.id !== folderId)
-    // 移除属于该文件夹的岗位（假设岗位有 folderId 字段，若没有需根据你的数据结构调整）
-    const updatedJobs = analysisJobs.filter((job) => job.folderId !== folderId)
+    // 移除属于该文件夹的岗位
+    const updatedJobs = analysisJobs.filter((job) => job.folder_id !== folderId)
     if (updatedFolders.length === 0) {
       switchToGlobalMode()
     } else {
@@ -341,7 +411,7 @@ export function FixedChatPanel({
                     variant="outline"
                     className="text-xs bg-purple-50 text-purple-700 border-purple-200 whitespace-nowrap flex items-center pr-1"
                   >
-                    <span className="truncate max-w-[90px]">📁 {folder.name}</span>
+                    <span className="truncate max-w-[90px]">📁 {folder.folder_name}</span>
                     <button
                       onClick={() => removeFolder(folder.id)}
                       className="hover:bg-purple-200 rounded-full p-0.5 ml-1"
@@ -366,7 +436,7 @@ export function FixedChatPanel({
                       className="text-xs bg-green-50 text-green-700 border-green-200 px-2 py-0.5 flex items-center space-x-1 max-w-32"
                     >
                       <span className="truncate">
-                        {job.company}-{job.position}
+                        {job.position_name} - {job.workplace}
                       </span>
                       <button onClick={() => removeJob(job.id)} className="hover:bg-green-200 rounded-full p-0.5 ml-1">
                         <X className="w-2.5 h-2.5" />
