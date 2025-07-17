@@ -57,7 +57,7 @@ export function FixedChatPanel({
       id: "1",
       type: "assistant",
       content:
-        "你好！我是你的智能求职助手。你可以：\n\n• 拖拽岗位到这里进行单独分析\n• 拖拽文件夹进行批量分析\n• 直接提问进行全局分析\n\n有什么我可以帮助你的吗？",
+        "你好！我是你的校招教练。你可以：\n\n• 拖拽岗位\n• 拖拽文件夹\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
       timestamp: new Date(),
       mode: "global",
     },
@@ -151,19 +151,19 @@ export function FixedChatPanel({
 
   const quickActions = {
     global: [
-      { icon: TrendingUp, text: "求职进展", action: "请分析我目前的求职进展" },
-      { icon: Target, text: "推荐岗位", action: "推荐最匹配的岗位" },
-      { icon: Lightbulb, text: "优化策略", action: "给出求职优化建议" },
+      { icon: TrendingUp, text: "求职进展", action: "根据全部岗位的申请进度，写求职建议报告" },
+      { icon: Target, text: "推荐岗位", action: "推荐现有岗位中最匹配我技能与能力的岗位" },
+      { icon: Lightbulb, text: "优化策略", action: "基于现有求职情况，给出提升我的整体求职竞争力的策略建议" },
     ],
     job: [
-      { icon: FileText, text: "简历匹配", action: "分析简历匹配度" },
-      { icon: HelpCircle, text: "面试问题", action: "生成面试问题" },
-      { icon: Sparkles, text: "面试建议", action: "提供面试建议" },
+      { icon: FileText, text: "简历匹配", action: "分析我的简历与该岗位的匹配情况" },
+      { icon: HelpCircle, text: "求职侦探", action: "搜索一下企业的最新报道，分析该企业存在的就业风险" },
+      { icon: Sparkles, text: "面试准备", action: "针对该岗位生成10道面试问题并给出回答策略" },
     ],
     folder: [
-      { icon: TrendingUp, text: "进展分析", action: "分析这个分类的求职进展" },
-      { icon: Target, text: "岗位对比", action: "对比分析各个岗位" },
-      { icon: Lightbulb, text: "策略建议", action: "针对这个分类给出建议" },
+      { icon: TrendingUp, text: "进展分析", action: "分析文件夹内求职进展，分析现有岗位取舍，给出调整求职策略" },
+      { icon: Target, text: "岗位对比", action: "对文件夹内各个岗位进行对比分析" },
+      { icon: Lightbulb, text: "策略建议", action: "怎样提升该文件夹中岗位的申请效率" },
     ],
   }
 
@@ -278,7 +278,7 @@ export function FixedChatPanel({
     id: Date.now().toString(),
     type: "assistant",
     content:
-      "你好！我是你的智能求职助手。你可以：\n\n• 拖拽岗位到这里进行单独分析\n• 拖拽文件夹进行批量分析\n• 直接提问进行全局分析\n\n有什么我可以帮助你的吗？",
+      "你好！我是你的校招教练。你可以：\n\n• 拖拽岗位\n• 拖拽文件夹\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
     timestamp: new Date(),
     mode: "global",
   }
@@ -426,10 +426,10 @@ export function FixedChatPanel({
       )}
 
       {/* 头部 */}
-      <div className="p-4 border-b border-gray-200">
-        <div className="flex items-center justify-between mb-2">
+      <div className="p-4 border-b border-gray-200 ">
+        <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <h3 className="font-semibold text-gray-900">智能助手</h3>
+            <h3 className="font-semibold text-gray-900">和教练对话</h3>
             <Badge className={modeInfo.color}>{modeInfo.badge}</Badge>
           </div>
           <div className="flex items-center space-x-2">

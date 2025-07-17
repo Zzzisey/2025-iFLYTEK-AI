@@ -5,10 +5,12 @@ import { Sidebar } from "@/components/sidebar"
 import { MainContent } from "@/components/main-content"
 import { FixedChatPanel } from "@/components/fixed-chat-panel"
 import { ProfileCenter } from "@/components/profile-center"
+import { NotificationCenter } from "@/components/notification-center"
+import { InterviewReportsModal } from "@/components/interview-reports-modal"
 import { LoginPage } from "@/components/auth/login-page"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { User, Bell, X, LogOut } from "lucide-react"
+import { User, Bell, X, LogOut,FileText } from "lucide-react"
 import type { JobFolder, JobFile } from "@/types/job"
 import { useAuth } from "@/hooks/use-auth"
 import { getFolders, getJobs, updateJob as updateJobAPI } from "@/lib/api"
@@ -27,6 +29,8 @@ export default function JobManagementSystem({ initialSelectedFolder }: { initial
   const [selectedFolder, setSelectedFolder] = useState<number | null>(initialSelectedFolder ?? null)
   const [selectedJob, setSelectedJob] = useState<number | null>(null)
   const [showProfile, setShowProfile] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
+  const [showReports, setShowReports] = useState(false)
   const [folders, setFolders] = useState<JobFolder[]>([])
   const [jobs, setJobs] = useState<JobFile[]>([])
   const [draggedItems, setDraggedItems] = useState<{
@@ -127,13 +131,16 @@ export default function JobManagementSystem({ initialSelectedFolder }: { initial
       <div className="fixed top-0 left-0 right-0 bg-white border-b border-gray-200 z-40 h-16">
         <div className="flex items-center justify-between h-full px-6">
           <div className="flex items-center space-x-4">
-            <h1 className="text-xl font-semibold text-gray-900">求职工作簿</h1>
+            <h1 className="text-xl font-semibold text-gray-900">校招教练</h1>
           </div>
 
           <div className="flex items-center space-x-3">
-            <Button variant="ghost" size="sm">
-              <Bell className="w-4 h-4" />
+            <Button variant="ghost" size="sm" onClick={() => setShowReports(true)}>
+              <FileText className="w-4 h-4" />面试报告
             </Button>
+            {/* <Button variant="ghost" size="sm" onClick={() => setShowNotifications(true)}>
+              <Bell className="w-4 h-4" />
+            </Button> */}
             <Button variant="ghost" size="sm" onClick={() => setShowProfile(true)}>
               <User className="w-4 h-4 mr-2" />
               {user?.username}
@@ -205,7 +212,17 @@ export default function JobManagementSystem({ initialSelectedFolder }: { initial
 
       {/* 个人中心 */}
       {showProfile && user && (
-        <ProfileCenter user={user} onClose={() => setShowProfile(false)} />
+        <ProfileCenter onClose={() => setShowProfile(false)} />
+      )}
+
+      {/* 通知中心 */}
+      {showNotifications && (
+        <NotificationCenter onClose={() => setShowNotifications(false)} />
+      )}
+
+      {/* 面试报告弹窗 */}
+      {showReports && (
+        <InterviewReportsModal onClose={() => setShowReports(false)} />
       )}
     </div>
   )

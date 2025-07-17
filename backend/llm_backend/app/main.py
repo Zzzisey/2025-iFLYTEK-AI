@@ -1,15 +1,17 @@
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+import os
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from contextlib import asynccontextmanager
 import logging
 from typing import List
 
 from app.core.config import settings
-from app.core.database import engine, get_db, Base
-from app.schemas.user import UserCreate, UserLogin, UserResponse, TokenResponse
-from app.services.user_service import UserService
+from app.core.database import Base, engine, get_db
 from app.core.security import create_access_token, get_current_user
+from app.schemas.user import TokenResponse, UserCreate, UserLogin, UserResponse
+from app.services.user_service import UserService
 
 # 导入所有模型以确保它们被注册到Base.metadata中
 from app.models import (
@@ -29,13 +31,19 @@ security = HTTPBearer()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 启动时创建数据库表
+    # --- 启动时 ---
+    # 创建数据库表
+    logger.info("正在创建/验证数据库表...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database tables created successfully")
-    yield
-    # 关闭时清理资源
+    logger.info("数据库表创建/验证成功。")
+    
+    yield # 应用运行阶段
+    
+    # --- 关闭时 ---
+    # 关闭数据库连接池
     await engine.dispose()
+    logger.info("数据库连接池已关闭。")
 
 # 创建FastAPI应用
 app = FastAPI(
@@ -43,6 +51,14 @@ app = FastAPI(
     description="求职管理系统后端API",
     lifespan=lifespan
 )
+
+# 确保音频输出目录存在
+output_dir = "output"
+os.makedirs(output_dir, exist_ok=True)
+
+# 挂载静态文件目录
+app.mount("/static/audio", StaticFiles(directory=output_dir), name="static_audio")
+
 
 # 配置CORS
 app.add_middleware(
@@ -124,4 +140,4 @@ app.include_router(api_router, prefix="/api/v1")
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000) 
+    uvicorn.run(app, host="0.0.0.0", port=8000)

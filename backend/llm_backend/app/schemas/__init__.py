@@ -55,6 +55,17 @@ from .agent import (
     AgentState, RouterOutput, ToolSelectionInputState, ToolSelectionOutputState
 )
 
+# Notice, Interview, InterviewReport schemas
+from .interview import (
+    InterviewBase, InterviewCreate, InterviewUpdate, InterviewResponse
+)
+from .interview_report import (
+    InterviewReportBase, InterviewReportCreate, InterviewReportUpdate, InterviewReportResponse
+)
+from .notice import (
+    NoticeBase, NoticeCreate, NoticeUpdate, NoticeResponse
+)
+
 # Common schemas
 from .common import (
     ResponseBase, PaginatedResponse, ErrorResponse, SuccessResponse,
@@ -91,6 +102,13 @@ __all__ = [
     
     # Agent
     "AgentState", "RouterOutput", "ToolSelectionInputState", "ToolSelectionOutputState",
+    
+    # Interview
+    "InterviewBase", "InterviewCreate", "InterviewUpdate", "InterviewResponse",
+    # InterviewReport
+    "InterviewReportBase", "InterviewReportCreate", "InterviewReportUpdate", "InterviewReportResponse",
+    # Notice
+    "NoticeBase", "NoticeCreate", "NoticeUpdate", "NoticeResponse",
     
     # Common
     "ResponseBase", "PaginatedResponse", "ErrorResponse", "SuccessResponse",

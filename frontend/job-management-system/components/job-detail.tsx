@@ -27,6 +27,7 @@ import type { JobFile } from "@/types/job"
 import { MockInterviewDialog } from "@/components/mock-interview-dialog"
 import { getEnterpriseById, deleteJob as deleteJobAPI, getFolders, getJobs } from "@/lib/api"
 import { apiRequest } from "@/lib/api"
+import { getStatusBadgeClass } from "@/lib/utils"
 
 interface JobDetailProps {
   job: JobFile
@@ -176,14 +177,6 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
           <div className="flex-1">
             <h1 className="text-2xl font-bold text-gray-900">{job.position_name}</h1>
             <p className="text-gray-600">{companyName}</p>
-            {/* 标签渲染 */}
-            {Array.isArray(job.tags) && job.tags.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {job.tags.map(tag => (
-                  <Badge key={tag.id} variant="secondary">{tag.name}</Badge>
-                ))}
-              </div>
-            )}
           </div>
           <div className="flex flex-col space-y-2">
             <Button variant="outline" onClick={() => setShowMockInterview(true)}>
@@ -287,12 +280,14 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="待申请">待申请</SelectItem>
-                      <SelectItem value="已投递">已投递</SelectItem>
-                      <SelectItem value="一面">一面</SelectItem>
-                      <SelectItem value="二面">二面</SelectItem>
-                      <SelectItem value="Offer">Offer</SelectItem>
-                      <SelectItem value="已结束">已结束</SelectItem>
+                      <SelectItem value="待投递">待投递</SelectItem>
+                      <SelectItem value="初筛中">初筛中</SelectItem>
+                      <SelectItem value="笔试中">笔试中</SelectItem>
+                      <SelectItem value="面试中">面试中</SelectItem>
+                      <SelectItem value="offer">offer</SelectItem>
+                      <SelectItem value="初筛挂">初筛挂</SelectItem>
+                      <SelectItem value="笔试挂">笔试挂</SelectItem>
+                      <SelectItem value="面试挂">面试挂</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -331,7 +326,7 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                   <Calendar className="w-4 h-4 text-gray-500" />
                   <div>
                     <p className="text-sm text-gray-500">状态</p>
-                    <Badge>{job.status}</Badge>
+                    <Badge className={getStatusBadgeClass(job.status)}>{job.status}</Badge>
                   </div>
                 </div>
               </div>
@@ -432,8 +427,13 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
         </Card>
       </div>
 
-      {/* 模拟面试对话框 */}
-      {showMockInterview && <MockInterviewDialog job={job} onClose={() => setShowMockInterview(false)} />}
+      {showMockInterview && (
+        <MockInterviewDialog
+          job={job}
+          companyName={companyName}
+          onClose={() => setShowMockInterview(false)}
+        />
+      )}
     </div>
   )
 }

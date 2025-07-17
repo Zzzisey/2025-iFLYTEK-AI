@@ -13,12 +13,12 @@ class EducationLevel(str, Enum):
 class JobStatus(str, Enum):
     TO_DELIVER = '待投递'
     INITIAL_SCREENING = '初筛中'
-    WRITTEN_TEST = '笔试'
-    FIRST_INTERVIEW = '一面'
-    SECOND_INTERVIEW = '二面'
-    NTH_INTERVIEW = 'n面'
+    WRITTEN_TEST = '笔试中'
+    INTERVIEW = '面试中'
     OFFER = 'offer'
-    CLOSED = '已结束'
+    SCREENING_FAILED = '初筛挂'
+    TEST_FAILED = '笔试挂'
+    INTERVIEW_FAILED= '面试挂'
 
 # Base schemas
 class JobBase(BaseModel):
@@ -75,4 +75,4 @@ class TagResponse(BaseModel):
         from_attributes = True
 
 # Update forward references
-JobResponse.model_rebuild() 
+JobResponse.model_rebuild()

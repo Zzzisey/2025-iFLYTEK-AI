@@ -1,7 +1,8 @@
-from sqlalchemy import Column, BigInteger, Integer, String, DECIMAL, DateTime, func, Index
+from sqlalchemy import Column, BigInteger, Integer, String, DECIMAL, DateTime, func, Index, ForeignKey
 from sqlalchemy.sql import expression
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+from app.models.user import User
 
 class Folder(Base):
     """
@@ -11,6 +12,7 @@ class Folder(Base):
     __tablename__ = "folder"
     
     id = Column(BigInteger, primary_key=True, comment="文件夹唯一ID")
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, comment="用户ID")
     folder_name = Column(String(50), nullable=False, comment="文件夹名称")
     job_num = Column(Integer, nullable=False, server_default=expression.text("0"), comment="岗位数目")
     
@@ -36,6 +38,7 @@ class Folder(Base):
     
     # 添加关系定义
     jobs = relationship("Job", back_populates="folder")
+    user = relationship("User", back_populates="folders")
     
     def __repr__(self):
         return f"<Folder(id={self.id}, name='{self.folder_name}')>"

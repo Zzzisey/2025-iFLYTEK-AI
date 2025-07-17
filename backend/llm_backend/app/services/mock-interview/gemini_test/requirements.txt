@@ -1,2 +1,0 @@
-# Gemini API 测试环境依赖
-google-genai==0.3.0 

@@ -53,7 +53,7 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
     description: "",
     requirements: "",
     notes: "",
-    status: "待申请",
+    status: "待投递",
   })
   // AI模式字段
   const [aiText, setAiText] = useState("")
@@ -65,6 +65,7 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
   const [companyId, setCompanyId] = useState<number | null>(null)
   const [companyLoading, setCompanyLoading] = useState(false)
   const [companyError, setCompanyError] = useState("")
+  const [companyOptions, setCompanyOptions] = useState<{ id: number; name: string }[]>([])
   // 标签相关
   const [tagInput, setTagInput] = useState("")
   const [tagOptions, setTagOptions] = useState<{ id: number; name: string }[]>([])
@@ -75,25 +76,35 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  // 公司输入框变化时，自动查找企业
-  const handleCompanyChange = async (value: string) => {
+  // 公司输入框变化时
+  const handleCompanyChange = (value: string) => {
     setForm(prev => ({ ...prev, company: value }))
     setCompanySearch(value)
     setCompanyId(null)
     setCompanyError("")
-    if (value.trim()) {
+  }
+
+  // 公司输入变化时自动查找
+  useEffect(() => {
+    if (companySearch.trim()) {
       setCompanyLoading(true)
-      try {
-        const res = await getEnterpriseByName(value.trim())
-        setCompanyId(res.id)
-        setCompanyError("")
-      } catch (err: any) {
-        setCompanyId(null)
-        setCompanyError("未找到该公司，将自动新建")
-      } finally {
-        setCompanyLoading(false)
-      }
+      getEnterpriseByName(companySearch.trim())
+        .then(res => {
+          const options = res?.items || (Array.isArray(res) ? res : [])
+          setCompanyOptions(options)
+        })
+        .catch(() => setCompanyOptions([]))
+        .finally(() => setCompanyLoading(false))
+    } else {
+      setCompanyOptions([])
     }
+  }, [companySearch])
+
+  // 选择公司
+  const handleSelectCompany = (company: { id: number; name: string }) => {
+    setForm(prev => ({ ...prev, company: company.name }))
+    setCompanyId(company.id)
+    setCompanyOptions([])
   }
 
   // 标签输入变化时自动查找
@@ -239,9 +250,28 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
           {tab === "manual" && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <Input placeholder="公司" value={form.company} onChange={e => handleCompanyChange(e.target.value)} />
-                {companyLoading && <div className="text-xs text-gray-400">公司检索中...</div>}
-                {companyError && <div className="text-xs text-orange-500">{companyError}</div>}
+                <div className="relative">
+                  <Input
+                    placeholder="公司"
+                    value={form.company}
+                    onChange={e => handleCompanyChange(e.target.value)}
+                    autoComplete="off"
+                  />
+                  {companyLoading && <div className="text-xs text-gray-400 px-1 py-1">公司检索中...</div>}
+                  {companyOptions.length > 0 && (
+                    <div className="absolute w-full border rounded bg-white mt-1 max-h-40 overflow-y-auto z-20 shadow-lg">
+                      {companyOptions.map(company => (
+                        <div
+                          key={company.id}
+                          className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
+                          onClick={() => handleSelectCompany(company)}
+                        >
+                          {company.name}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <Input placeholder="职位名称" value={form.position} onChange={e => handleManualChange("position", e.target.value)} />
                 <Input placeholder="工作地点" value={form.city} onChange={e => handleManualChange("city", e.target.value)} />
                 <Input placeholder="最低薪资" value={form.min_salary} onChange={e => handleManualChange("min_salary", e.target.value)} />
@@ -256,12 +286,14 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
                 <Input placeholder="专业要求（可选）" value={form.education_special} onChange={e => handleManualChange("education_special", e.target.value)} />
                 <Input placeholder="备注（可选）" value={form.notes} onChange={e => handleManualChange("notes", e.target.value)} />
                 <select className="border rounded px-2 py-1" value={form.status} onChange={e => handleManualChange("status", e.target.value)}>
-                  <option value="待申请">待申请</option>
-                  <option value="已投递">已投递</option>
-                  <option value="一面">一面</option>
-                  <option value="二面">二面</option>
-                  <option value="Offer">Offer</option>
-                  <option value="已结束">已结束</option>
+                  <option value="待投递">待投递</option>
+                  <option value="初筛中">初筛中</option>
+                  <option value="笔试中">笔试中</option>
+                  <option value="面试中">面试中</option>
+                  <option value="offer">offer</option>
+                  <option value="初筛挂">初筛挂</option>
+                  <option value="笔试挂">笔试挂</option>
+                  <option value="面试挂">面试挂</option>
                 </select>
               </div>
               <Textarea placeholder="工作职责" value={form.description} onChange={e => handleManualChange("description", e.target.value)} className="h-24" />

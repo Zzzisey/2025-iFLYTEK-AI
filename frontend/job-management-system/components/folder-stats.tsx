@@ -20,14 +20,25 @@ export function FolderStats({ folder, jobs }: FolderStatsProps) {
     {} as Record<string, number>,
   )
 
-  const totalJobs = jobs.length
-  const appliedJobs = statusCounts["已投递"] || 0
-  const interviewJobs = (statusCounts["一面"] || 0) + (statusCounts["二面"] || 0)
-  const offerJobs = statusCounts["Offer"] || 0
-  const pastJobs =  statusCounts["一面"] 
+  const totalJobs = jobs.length;
+  const totalApplied = totalJobs - (statusCounts['待投递'] || 0);
 
-  const resumePassRate = (pastJobs / totalJobs) * 100
-  const interviewConversionRate = (interviewJobs / totalJobs) * 100 
+  const jobsAfterScreening = 
+    (statusCounts['笔试中'] || 0) +
+    (statusCounts['面试中'] || 0) +
+    (statusCounts['offer'] || 0) +
+    (statusCounts['笔试挂'] || 0) +
+    (statusCounts['面试挂'] || 0);
+
+  const interviewJobs = 
+    (statusCounts['面试中'] || 0) +
+    (statusCounts['offer'] || 0) +
+    (statusCounts['面试挂'] || 0);
+
+  // 简历通过率
+  const resumePassRate = totalApplied > 0 ? (jobsAfterScreening / totalApplied) * 100 : 0;
+  // 面试通过率（获得面试机会转化成offer的概率）
+  const interviewToOfferRate = interviewJobs > 0 ? ((statusCounts['offer'] || 0) / interviewJobs) * 100 : 0;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -38,7 +49,7 @@ export function FolderStats({ folder, jobs }: FolderStatsProps) {
         </CardHeader>
         <CardContent>
           <div className="text-2xl font-bold">{totalJobs}</div>
-          <p className="text-xs text-muted-foreground">已投递 {appliedJobs} 个</p>
+          <p className="text-xs text-muted-foreground">已投递 {totalApplied} 个</p>
         </CardContent>
       </Card>
 
@@ -70,12 +81,12 @@ export function FolderStats({ folder, jobs }: FolderStatsProps) {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">面试转化率</CardTitle>
+          <CardTitle className="text-sm font-medium">面试通过率</CardTitle>
           <Target className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold">{interviewConversionRate.toFixed(1)}%</div>
-          <Progress value={interviewConversionRate} className="mt-2" />
+          <div className="text-2xl font-bold">{interviewToOfferRate.toFixed(1)}%</div>
+          <Progress value={interviewToOfferRate} className="mt-2" />
         </CardContent>
       </Card>
     </div>

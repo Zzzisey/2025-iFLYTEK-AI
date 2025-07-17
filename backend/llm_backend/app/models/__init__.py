@@ -8,6 +8,7 @@ from .resume import Resume
 from .conversation import Conversation, ConversationType
 from .message import Message, MessageType
 from .document import Document, DocumentStatus
+from .interview_session import InterviewSession
 
 
 __all__ = [
@@ -21,6 +22,9 @@ __all__ = [
     "Conversation", "ConversationType",
     "Message", "MessageType",
     "Document", "DocumentStatus",
+    "InterviewSession",
+    "InterviewReport",
+    "Notice",
     "setup_relationships",
-    "get_all_models",
+    "get_all_models"
 ]

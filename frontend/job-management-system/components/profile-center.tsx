@@ -10,7 +10,6 @@ import { getProfile, updateProfile, getResumes, uploadResume, uploadResumeWithPr
 import { useAuth } from "@/hooks/use-auth"
 
 interface ProfileCenterProps {
-  user: { username: string; email: string; phone: string }
   onClose: () => void
 }
 
@@ -24,8 +23,8 @@ interface Resume {
   deleting?: boolean
 }
 
-export function ProfileCenter({ user, onClose }: ProfileCenterProps) {
-  const { updateUser } = useAuth()
+export function ProfileCenter({ onClose }: ProfileCenterProps) {
+  const { user, updateUser } = useAuth()
   const [profile, setProfile] = useState({
     username: user?.username || "",
     email: user?.email || "",
@@ -75,9 +74,14 @@ export function ProfileCenter({ user, onClose }: ProfileCenterProps) {
     setError(null)
     try {
       const res = await updateProfile(profile)
-      if (res && res.detail) setError(res.detail)
-      else updateUser(profile)
-      onClose()
+      if (res && res.detail) {
+        setError(res.detail)
+      } else {
+        if (user && typeof user.id === 'number') {
+          updateUser({ ...user, ...profile, id: user.id })
+        }
+        onClose()
+      }
     } catch (e: any) {
       setError(e?.message || "保存失败")
       onClose()
@@ -329,6 +333,10 @@ export function ProfileCenter({ user, onClose }: ProfileCenterProps) {
                   ))}
                 </div>
               )}
+              {/* 上传简历建议提示 */}
+              <div className="mt-6 text-sm text-blue-700 bg-blue-50 border border-blue-100 rounded px-3 py-2">
+                简历仅支持PDF格式，建议命名为期望岗位。
+              </div>
             </CardContent>
           </Card>
 
