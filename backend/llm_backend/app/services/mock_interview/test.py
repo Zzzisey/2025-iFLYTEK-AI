@@ -1,6 +1,6 @@
 import sys
 import os
-
+from pathlib import Path
 # 将 backend/llm_backend 添加到 Python 路径中
 # 这样就能够使用 'app' 模块的绝对路径
 llm_backend_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
@@ -15,7 +15,9 @@ from dotenv import load_dotenv
 dotenv_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', '..', '.env'))
 load_dotenv(dotenv_path=dotenv_path)
 
-audio_path = "E:/project/must-find-job/tts_output.mp3"
+audio_path = Path("E:/project/must-find-job/tts_output.mp3")
+if not audio_path.exists():
+    raise FileNotFoundError(f"音频文件不存在: {audio_path}")
 stt_service = SparkSTTService(
             app_id=os.getenv("APP_ID"),
             api_key=os.getenv("API_KEY"),

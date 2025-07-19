@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { X, Upload, FileText, ImageIcon, Sparkles } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
-import { getEnterpriseByName, createEnterprise, createJob, apiRequest } from "@/lib/api"
+import { getEnterpriseByName, createEnterprise, createJob, parseAndCreateJob } from "@/lib/api"
 
 interface AddJobDialogProps {
   folderId: string
@@ -200,12 +200,20 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
   }
 
   const handleAiSubmit = async () => {
+    if (!aiText.trim()) {
+      alert("请粘贴职位信息文本")
+      return
+    }
     setIsProcessing(true)
-    // TODO: 这里应调用AI解析逻辑
-    setTimeout(() => {
-      setIsProcessing(false)
+    try {
+      await parseAndCreateJob(aiText, folderId)
+      if (typeof onJobAdded === 'function') onJobAdded()
       onClose()
-    }, 2000)
+    } catch (err: any) {
+      alert("智能创建岗位失败: " + (err.message || "未知错误"))
+    } finally {
+      setIsProcessing(false)
+    }
   }
 
   const handleFileDrop = (e: React.DragEvent) => {
@@ -226,7 +234,6 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
               <X className="w-6 h-6" />
             </Button>
           </div>
-          <p className="text-gray-600 mt-1">支持单个岗位信息输入，AI将自动提取关键信息</p>
         </div>
 
         <div className="p-6">
@@ -360,14 +367,6 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
                   }}
                   accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
                 />
-                <div className="flex justify-between items-center mt-4">
-                  <Button asChild variant="outline" className="rounded-lg px-4 py-2 text-base">
-                    <label htmlFor="file-upload" className="cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-                      上传文件
-                    </label>
-                  </Button>
-                  {aiFile && <div className="text-sm text-blue-600">已选择文件：{aiFile.name}</div>}
-                </div>
               </div>
               <Button onClick={handleAiSubmit} disabled={isProcessing} className="w-full rounded-xl py-3 text-lg font-semibold mt-4">
                 {isProcessing ? "智能解析中..." : "智能解析职位信息"}

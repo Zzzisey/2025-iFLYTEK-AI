@@ -1,13 +1,15 @@
 import os
 import json
 import argparse
+from json_repair import loads as repair_json
 from datetime import datetime
 import sys
 llm_backend_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 if llm_backend_path not in sys.path:
     sys.path.insert(0, llm_backend_path)
-from get_response import get_response_simple
-from resume_utils import (
+from app.services.mock_interview.prompt import EXTRACT_JOB_PROMPT,CORRECT_JSON_PROMPT
+from app.services.mock_interview.get_response import get_response_simple
+from app.services.mock_interview.resume_utils import (
     extract_text_from_word_via_com,
     convert_docx_to_pdf,
     pdf_to_images,
@@ -46,47 +48,16 @@ def extract_text_from_file(path: str) -> str:
 
 # ========== LLM 提取岗位信息 ==========
 def extract_job_info_from_text(text: str) -> dict:
-    prompt = f"""
-你是一位招聘系统的智能助理，请从以下文本中提取岗位信息，输出为以下 JSON 格式：
-
-{{
-  "enterprise":"",  # 必填
-  "position_name": "", # 必填
-  "workplace": "",
-  "min_salary": 
-  "max_salary": ,
-  "education_level": "",
-  "education_special": "",
-  "responsibilities": "",
-  "requirement": ""
-}}
-
-# 要求
-- enterprise必填，为公司名，如没有找到，一定要写未知公司
-- min_salary和max_salary无单位，纯数字，未找到或为面议则不填
-- education_level仅可选：不限 / 大专 / 本科 / 硕士 / 博士
-- 职责与要求需要是概括性的段落，但不要有任何的原文本没有提到的内容
-- 如果岗位描述或任职要求中提及了“计算机/数学/软件工程”等相关专业，请提取出这些专业，填写到 "education_special" 字段中；若未提及，可设为 ""；
-- 请不要添加额外说明或解释
-
-以下是岗位文本：
---------------------
-{text}
---------------------
-请以JSON形式输出：
-"""
-
     try:
-        result = get_response_simple(prompt).strip()
-
+        result = get_response_simple(EXTRACT_JOB_PROMPT.format(text=text))
         # 去除 markdown 包裹的 ```json ... ```
         if result.startswith("```json"):
             result = result.removeprefix("```json").strip()
         if result.endswith("```"):
             result = result.removesuffix("```").strip()
-
         # 尝试解析
-        job_data = json.loads(result)
+        print("LLM原始输出:", result)
+        job_data = repair_json(result)
 
     except Exception as e:
         raise RuntimeError(f" LLM提取失败：{e}")
@@ -99,7 +70,7 @@ def main():
     parser.add_argument(
         "--path",
         type=str,
-        default="E:/project/must-find-job/tmp_resume_images/image.png",
+        default="image.png",
         help="岗位JD文件路径（支持 PDF/DOCX/图像）"
     )
     parser.add_argument(

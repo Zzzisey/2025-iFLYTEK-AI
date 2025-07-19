@@ -1,18 +1,25 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { Send, Paperclip, FileText, HelpCircle, TrendingUp, Target, Lightbulb, Sparkles, X, Plus, Clock } from "lucide-react"
-import type { JobFile, JobFolder } from "@/types/job"
+import { Send, Paperclip, FileText, HelpCircle, TrendingUp, Target, Lightbulb, Sparkles, X, Plus, Clock, Upload, File, Briefcase, Check, AlertCircle } from "lucide-react"
+import type { JobFile, JobFolder, Resume } from "@/types/job"
 import { useAuth } from "@/hooks/AuthContext"
 import { v4 as uuidv4 } from "uuid"
-import { apiRequest, sendChatMessage, sendChatMessageStream } from "@/lib/api";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { apiRequest, sendChatMessage, sendChatMessageStream, getResumes, uploadResumeWithProgress, extractTextFromFile } from "@/lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { getConversations, getConversationMessages } from "@/lib/api"
 import ReactMarkdown from "react-markdown"
+import { useToast } from "@/components/ui/use-toast"
 
 interface FixedChatPanelProps {
   draggedItems: { type: "jobs" | "folder"; jobs: JobFile[]; folder?: JobFolder } | null
@@ -43,6 +50,28 @@ interface Message {
   folderInfo?: JobFolder
 }
 
+interface AttachedFile {
+  source: 'resume' | 'upload';
+  file?: File;
+  resumeId?: number;
+  name: string;
+}
+
+// 1. 定义欢迎消息模板
+const WELCOME_MESSAGE_TEMPLATE = {
+  type: "assistant" as const,
+  content:
+    "你好！我是你的校招教练。\n\n 你可以：\n• 拖拽岗位\n• 拖拽文件夹\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
+  mode: "global" as const,
+}
+
+// 2. 创建一个工厂函数来生成带唯一 ID 和时间戳的新消息
+const createWelcomeMessage = (): Message => ({
+  ...WELCOME_MESSAGE_TEMPLATE,
+  id: uuidv4(),
+  timestamp: new Date(),
+})
+
 export function FixedChatPanel({
   draggedItems,
   onDragEnd,
@@ -52,24 +81,70 @@ export function FixedChatPanel({
   onAnalysisStateChange,
 }: FixedChatPanelProps) {
   const { user } = useAuth()
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "1",
-      type: "assistant",
-      content:
-        "你好！我是你的校招教练。你可以：\n\n• 拖拽岗位\n• 拖拽文件夹\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
-      timestamp: new Date(),
-      mode: "global",
-    },
-  ])
+  const { toast } = useToast()
+  // 3. 使用工厂函数初始化状态
+  const [messages, setMessages] = useState<Message[]>([createWelcomeMessage()])
   const [inputValue, setInputValue] = useState("")
   const [isDragOver, setIsDragOver] = useState(false)
   const [isSending, setIsSending] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [isResumeDialogOpen, setIsResumeDialogOpen] = useState(false)
+  const [availableResumes, setAvailableResumes] = useState<Resume[]>([])
+  const [isLoadingResumes, setIsLoadingResumes] = useState(false)
+  const [attachedFile, setAttachedFile] = useState<AttachedFile | null>(null)
+  const [attachmentUploadSuccess, setAttachmentUploadSuccess] = useState<boolean | null>(null)
+
 
   const currentMode = analysisState?.mode || "global"
   const analysisJobs = analysisState?.jobs || []
   const analysisFolders = analysisState?.folders || []
   const mainFolder = analysisFolders[0] || null
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files
+    if (!files || files.length === 0) {
+      return
+    }
+    const file = files[0]
+    setAttachedFile({
+      source: 'upload',
+      file: file,
+      name: file.name,
+    })
+    setAttachmentUploadSuccess(null)
+    // Reset file input
+    if (event.target) {
+      event.target.value = ""
+    }
+  }
+
+  const handleOpenResumeDialog = async () => {
+    setIsResumeDialogOpen(true)
+    setIsLoadingResumes(true)
+    try {
+      const resumes = await getResumes()
+      setAvailableResumes(resumes)
+    } catch (error) {
+      console.error("获取简历列表失败:", error)
+      toast({
+        title: "加载失败",
+        description: "无法加载简历列表，请稍后再试。",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoadingResumes(false)
+    }
+  }
+
+  const handleSelectResume = (resume: Resume) => {
+    setAttachedFile({
+      source: 'resume',
+      resumeId: resume.id,
+      name: resume.resume_name,
+    })
+    setAttachmentUploadSuccess(null)
+    setIsResumeDialogOpen(false)
+  }
 
   // 处理拖拽 - 整个面板都可以接收拖拽
   const handleDragOver = (e: React.DragEvent) => {
@@ -194,8 +269,40 @@ export function FixedChatPanel({
   }, [conversationId])
 
   const sendMessage = async (content: string) => {
-    if (!content.trim() || !user?.id || conversationId === null || isSending) return
+    if ((!content.trim() && !attachedFile) || !user?.id || conversationId === null || isSending) return
     setIsSending(true)
+
+    let fileContent = ""
+    if (attachedFile) {
+      const { id: toastId, update } = toast({
+        title: "处理附件中...",
+        description: `正在解析 ${attachedFile.name}`,
+      });
+      try {
+        const formData = new FormData()
+        formData.append('source', attachedFile.source)
+        if (attachedFile.source === 'upload' && attachedFile.file) {
+          formData.append('file', attachedFile.file)
+        } else if (attachedFile.source === 'resume' && attachedFile.resumeId) {
+          formData.append('resume_id', String(attachedFile.resumeId))
+        }
+        const result = await extractTextFromFile(formData)
+        fileContent = result.text
+        update({ id: toastId, title: "附件处理成功", variant: "default" });
+        setAttachmentUploadSuccess(true)
+      } catch (error: any) {
+        console.error("附件处理失败:", error)
+        setAttachmentUploadSuccess(false)
+        update({
+          id: toastId,
+          title: "附件处理失败",
+          description: error.message || "无法解析文件内容",
+          variant: "destructive",
+        });
+        setIsSending(false)
+        return
+      }
+    }
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -207,15 +314,61 @@ export function FixedChatPanel({
       folderInfo: mainFolder || undefined,
     }
 
-    setMessages((prev) => [...prev, userMessage])
-    setInputValue("")
+    setMessages((prev) => [...prev, userMessage]);
+    setInputValue("");
+    // 优化：在消息发送后立即清除附件，而不是等待AI响应
+    if (attachedFile) {
+      setAttachedFile(null);
+    }
 
     // 构造请求体
+    let finalMessage = content.trim()
     let jobs = undefined
     let folders = undefined
-    if (currentMode === "job") {
+
+    if (fileContent) {
+      finalMessage = `
+--- 附件内容 ---
+${fileContent}
+
+--- 用户问题 ---
+${content.trim()}
+      `.trim()
+    }
+
+    // 根据用户要求，判断是否为岗位分析模式下的第一条用户消息
+    const hasSentJobMessageBefore = messages.some(
+      (msg) => msg.type === "user" && msg.mode === "job",
+    )
+
+    if (currentMode === "job" && !hasSentJobMessageBefore && analysisJobs.length > 0) {
+      const jobDetails = analysisJobs
+        .map((job) => {
+          return `
+          --- 岗位信息 ---
+          岗位名称: ${job.position_name}
+          公司: ${job.company_name || '未知公司'}
+          地点: ${job.workplace}
+          薪资: ${job.min_salary}k - ${job.max_salary}k
+          学历要求: ${job.education_level}
+          --- 岗位职责 ---
+          ${job.responsibilities}
+          --- 岗位要求 ---
+          ${job.requirement}
+          --- END ---
+        `.trim()
+        })
+        .join("\n\n")
+
+      finalMessage = `${jobDetails}\n\n--- 用户问题 ---\n${content.trim()}`
+      // 岗位信息已在 message 中，第一次发送时无需再传 jobs id
+      jobs = undefined
+    } else if (currentMode === "job") {
+      // 如果不是第一次，则按原逻辑传递 job id，以便后端利用记忆
       jobs = analysisJobs.map((job) => String(job.id))
-    } else if (currentMode === "folder") {
+    }
+
+    if (currentMode === "folder") {
       folders = analysisFolders.map((folder) => String(folder.id))
     }
 
@@ -234,7 +387,7 @@ export function FixedChatPanel({
 
     try {
       const stream = await sendChatMessageStream({
-        message: content.trim(),
+        message: finalMessage,
         mode: currentMode,
         jobs,
         folders,
@@ -242,6 +395,9 @@ export function FixedChatPanel({
         conversation_id: String(conversationId),
       })
       let fullReply = ""
+      // 优化：请求发出后，立即将发送状态设为 false，让用户可以继续输入
+      setIsSending(false);
+
       for await (const chunk of stream) {
         fullReply += chunk
         setMessages((prev) =>
@@ -256,7 +412,8 @@ export function FixedChatPanel({
           msg.id === assistantMsgId ? { ...msg, timestamp: new Date() } : msg
         )
       )
-      setIsSending(false)
+      // 清理附件上传成功状态
+      setAttachmentUploadSuccess(null)
     } catch (e: any) {
       setMessages((prev) =>
         prev.map((msg) =>
@@ -269,22 +426,16 @@ export function FixedChatPanel({
             : msg
         )
       )
+      // 确保在出错时也重置状态
       setIsSending(false)
+      setAttachedFile(null)
+      setAttachmentUploadSuccess(null)
     }
   }
 
-  // 新对话功能
-  const welcomeMessage: Message = {
-    id: Date.now().toString(),
-    type: "assistant",
-    content:
-      "你好！我是你的校招教练。你可以：\n\n• 拖拽岗位\n• 拖拽文件夹\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
-    timestamp: new Date(),
-    mode: "global",
-  }
-
   const handleNewChat = () => {
-    setMessages([welcomeMessage])
+    // 4. 在新对话功能中也使用同一个工厂函数
+    setMessages([createWelcomeMessage()])
     onAnalysisStateChange(null)
     setConversationId(null) // 触发 useEffect 重新创建新会话
   }
@@ -542,7 +693,7 @@ export function FixedChatPanel({
                   </Badge>
                 </div>
               )}
-              <p className="text-sm whitespace-pre-wrap">
+              <p className="text-sm">
                 {message.type === "assistant" && message.content === "" ? (
                   "思考中..."
                 ) : message.type === "assistant" ? (
@@ -556,7 +707,7 @@ export function FixedChatPanel({
                       li: ({node, ...props}) => <li className="mb-0.5" {...props} />,
                       strong: ({node, ...props}) => <strong className="font-bold" {...props} />,
                       code: ({node, ...props}) => <code className="bg-gray-100 px-1 rounded text-xs" {...props} />,
-                      p: ({node, ...props}) => <p className="mb-1" {...props} />,
+                      p: ({node, ...props}) => <div className="mb-1" {...props} />,
                       a: ({node, ...props}) => <a className="text-blue-600 underline" target="_blank" rel="noopener noreferrer" {...props} />,
                     }}
                   >
@@ -603,6 +754,21 @@ export function FixedChatPanel({
           ))}
         </div>
 
+        {/* 附件提示 */}
+        {attachedFile && (
+          <div className="flex items-center justify-between p-2 bg-gray-100 rounded-md text-sm">
+            <div className="flex items-center gap-2 truncate">
+              <FileText className="w-4 h-4 text-gray-600 flex-shrink-0" />
+              <span className="truncate text-gray-800">{attachedFile.name}</span>
+              {attachmentUploadSuccess === true && <Check className="w-4 h-4 text-green-600" />}
+              {attachmentUploadSuccess === false && <AlertCircle className="w-4 h-4 text-red-600" />}
+            </div>
+            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { setAttachedFile(null); setAttachmentUploadSuccess(null); }}>
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+        )}
+
         {/* 输入框 */}
         <div className="flex space-x-2">
           <div className="flex-1 relative">
@@ -620,15 +786,74 @@ export function FixedChatPanel({
               className="pr-10"
               disabled={isSending}
             />
-            <Button variant="ghost" size="sm" className="absolute right-1 top-1/2 transform -translate-y-1/2" disabled={isSending}>
-              <Paperclip className="w-4 h-4" />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="absolute right-1 top-1/2 transform -translate-y-1/2" disabled={isSending}>
+                  <Paperclip className="w-4 h-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                  <Upload className="w-4 h-4 mr-2" />
+                  上传本地文件
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleOpenResumeDialog}>
+                  <Briefcase className="w-4 h-4 mr-2" />
+                  上传已有简历
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              className="hidden"
+              accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+            />
           </div>
           <Button onClick={() => sendMessage(inputValue)} disabled={isSending}>
             <Send className="w-4 h-4" />
           </Button>
         </div>
       </div>
+      <Dialog open={isResumeDialogOpen} onOpenChange={setIsResumeDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>选择已有简历</DialogTitle>
+            <DialogDescription>
+              从你已上传的简历中选择一份，用于本次分析。
+            </DialogDescription>
+          </DialogHeader>
+          {isLoadingResumes ? (
+            <div className="text-center">加载中...</div>
+          ) : availableResumes.length > 0 ? (
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {availableResumes.map((resume) => (
+                <div
+                  key={resume.id}
+                  className="p-2 border rounded-md cursor-pointer hover:bg-gray-100 flex justify-between items-center"
+                  onClick={() => handleSelectResume(resume)}
+                >
+                  <div>
+                    <FileText className="inline w-4 h-4 mr-2" />
+                    {resume.resume_name}
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    上传于 {new Date(resume.created_at).toLocaleDateString()}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center text-gray-500">你还没有上传过简历。</div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsResumeDialogOpen(false)}>
+              取消
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-w-xl w-full">
           <DialogHeader>

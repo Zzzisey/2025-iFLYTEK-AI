@@ -327,7 +327,7 @@ class AgentGraph:
             messages,
             strategy="last",
             token_counter=self.model,
-            max_tokens=1000,
+            max_tokens=200000,
             start_on="human",
             include_system=False,
             allow_partial=False,

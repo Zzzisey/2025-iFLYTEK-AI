@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # JWT settings (必需)
     SECRET_KEY: str = "your-secret-key-change-in-production"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     
     # Redis settings (可选)
     REDIS_HOST: Optional[str] = None
@@ -94,4 +94,4 @@ class Settings(BaseSettings):
 
 
 
-settings = Settings() 
+settings = Settings()

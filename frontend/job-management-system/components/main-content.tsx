@@ -125,13 +125,22 @@ export function MainContent({
     e.dataTransfer.effectAllowed = "move"
     e.dataTransfer.setData("text/plain", job.id.toString())
 
+    const addCompanyNameToJobs = (jobsToDrag: JobFile[]): JobFile[] => {
+      return jobsToDrag.map(j => ({
+        ...j,
+        company_name: companyMap[j.enterprise_id] || '未知公司'
+      }));
+    };
+
     if (selectedJobs.length > 1 && selectedJobs.includes(job.id)) {
       // 拖拽多个选中的岗位
-      const draggedJobs = jobs.filter((j) => selectedJobs.includes(j.id))
-      onDragStart({ type: "jobs", jobs: draggedJobs })
+      const draggedJobsRaw = jobs.filter((j) => selectedJobs.includes(j.id))
+      const draggedJobsWithCompany = addCompanyNameToJobs(draggedJobsRaw);
+      onDragStart({ type: "jobs", jobs: draggedJobsWithCompany })
     } else {
       // 拖拽单个岗位
-      onDragStart({ type: "jobs", jobs: [job] })
+      const jobWithCompany = addCompanyNameToJobs([job]);
+      onDragStart({ type: "jobs", jobs: jobWithCompany })
     }
   }
 

@@ -153,7 +153,7 @@ class SparkSTTService:
         self.api_key = api_key
         self.api_secret = api_secret
         self.audio_file = audio_file
-        self.final_result = ""  # 用于累积存储最终的识别结果字符串
+        self.sentences = {}  # 用于按句子序号存储识别结果
 
         # iat (iFlytek Auto Transform) 语音听写服务的参数配置
         # domain: 指定模型领域，"iat"为通用领域，"slm"可能为特定或内部模型
@@ -234,9 +234,15 @@ class SparkSTTService:
                     for cw in w.get('cw', []):   # 'cw'是候选词列表
                         sentence += cw.get('w', '') # 'w'是具体的词
                 
-                # 将当前句子的识别结果追加到最终结果中
-                print(sentence)
-                self.final_result += sentence
+                sn = result_data.get('sn', 1)
+
+                # 检查是否为需要追加的标点
+                is_punctuation_only = sentence and all(char in "。？！，、" for char in sentence)
+
+                if is_punctuation_only:
+                    self.sentences[sn] = self.sentences.get(sn, '') + sentence
+                elif sentence: # 只有在句子不为空时才替换
+                    self.sentences[sn] = sentence
             
             # 如果是最后一帧结果 (status=2)，则关闭WebSocket连接
             if status == 2:
@@ -316,7 +322,7 @@ class SparkSTTService:
         :return: 识别出的完整文本字符串。
         """
         # 每次调用前清空上次的识别结果
-        self.final_result = ""
+        self.sentences = {}
         
         # 创建带鉴权的WebSocket URL
         ws_url = self._create_url()
@@ -331,5 +337,7 @@ class SparkSTTService:
         ws.run_forever(sslopt={"cert_reqs": ssl.CERT_NONE})
         
         # run_forever()是阻塞的，当连接关闭后，代码会继续执行到这里
-        # 返回在回调函数中累积的最终识别结果
-        return self.final_result
+        # 按句子序号排序并拼接所有句子
+        sorted_sentences = sorted(self.sentences.items())
+        final_answer = "".join([text for sn, text in sorted_sentences])
+        return final_answer
