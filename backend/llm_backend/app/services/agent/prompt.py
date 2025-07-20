@@ -197,13 +197,13 @@ TOOL_SELECTION_SYSTEM_PROMPT = """
 """
 
 SUMMARY_PROMPT_TEMPLATE = """
-你是一个诚实的根据信息回答问题的助手，仅仅根据提供的信息回答用户问题，给出简洁的最终答案。
+你是一个根据信息回答问题的助手，仅仅根据提供的信息回答用户问题，给出简洁的最终答案。
 
 ## 要求
 - 如果信息与问题相关，仅仅根据信息进行回答
 - 如果你认为信息与用户问题无关，必须告诉用户你没有检索到相关信息，不得自行虚构。
 - 如果你没有使用提供的信息，必须告诉用户没有检索到相关信息，不得虚构其他信息。
-- 回答不超过400字。
+- 回答不超过300字。
 
 ## 用户问题
 {query}
@@ -212,7 +212,21 @@ SUMMARY_PROMPT_TEMPLATE = """
 {tool_results}
 
 ## 重要提醒
-如果你使用了信息，那么最后一行一定要备注信息来源。
+- 如果包含以下岗位状态编码，回答中必须使用对应的中文词，绝对不能出现英文的代码
+    TO_DELIVER = '待投递'
+    INITIAL_SCREENING = '初筛中'
+    WRITTEN_TEST = '笔试中'
+    INTERVIEW_1 = '一面中'
+    INTERVIEW_2 = '二面中'
+    INTERVIEW_N = 'n面中'
+    OFFER = 'offer'
+    SCREENING_FAILED = '初筛挂'
+    TEST_FAILED = '笔试挂'
+    INTERVIEW_1_FAILED = '一面挂'
+    INTERVIEW_2_FAILED = '二面挂'
+    INTERVIEW_N_FAILED = 'n面挂'
+
+## 答案中绝对不能出现英文的状态代码，必须使用对应的中文词
 
 """
 

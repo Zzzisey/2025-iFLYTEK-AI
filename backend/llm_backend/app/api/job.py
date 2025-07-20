@@ -174,37 +174,37 @@ async def parse_and_create_job(request: JobParseRequest, db: AsyncSession = Depe
     elif "博士" in education_str or "doctor" in education_str:
         education_level_enum = EducationLevel.doctor
 
-        min_salary_str = job_info.get("min_salary")
-        max_salary_str = job_info.get("max_salary")
+    min_salary_str = job_info.get("min_salary")
+    max_salary_str = job_info.get("max_salary")
 
-        min_salary = parse_salary(min_salary_str)
-        max_salary = parse_salary(max_salary_str)
+    min_salary = parse_salary(min_salary_str)
+    max_salary = parse_salary(max_salary_str)
 
-        # 如果min_salary解析后大于max_salary，进行交换
-        if min_salary > 0 and max_salary > 0 and min_salary > max_salary:
-            min_salary, max_salary = max_salary, min_salary
-        # 如果只解析出一个，另一个为0，则将两者设为相同
-        elif min_salary > 0 and max_salary == 0:
-            max_salary = min_salary
-        elif max_salary > 0 and min_salary == 0:
-            min_salary = max_salary
+    # 如果min_salary解析后大于max_salary，进行交换
+    if min_salary > 0 and max_salary > 0 and min_salary > max_salary:
+        min_salary, max_salary = max_salary, min_salary
+    # 如果只解析出一个，另一个为0，则将两者设为相同
+    elif min_salary > 0 and max_salary == 0:
+        max_salary = min_salary
+    elif max_salary > 0 and min_salary == 0:
+        min_salary = max_salary
 
-        job_data = {
-            "enterprise_id": enterprise_id,
-            "folder_id": request.folder_id,
-            "position_name": job_info.get("position_name"),
-            "workplace": job_info.get("workplace"),
-            "min_salary": min_salary,
-            "max_salary": max_salary,
-            "education_level": education_level_enum,
-            "education_special": job_info.get("education_special"),
-            "responsibilities": job_info.get("responsibilities"),
-            "requirement": job_info.get("requirement"),
-            "user_id": current_user.id,
-            "status": "TO_DELIVER",
-            "created_at": datetime.utcnow(),
-            "updated_at": datetime.utcnow()
-        }
+    job_data = {
+        "enterprise_id": enterprise_id,
+        "folder_id": request.folder_id,
+        "position_name": job_info.get("position_name"),
+        "workplace": job_info.get("workplace"),
+        "min_salary": min_salary,
+        "max_salary": max_salary,
+        "education_level": education_level_enum,
+        "education_special": job_info.get("education_special"),
+        "responsibilities": job_info.get("responsibilities"),
+        "requirement": job_info.get("requirement"),
+        "user_id": current_user.id,
+        "status": "TO_DELIVER",
+        "created_at": datetime.utcnow(),
+        "updated_at": datetime.utcnow()
+    }
 
     # 3. 创建岗位
     job = Job(**job_data)

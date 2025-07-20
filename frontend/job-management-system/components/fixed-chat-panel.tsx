@@ -61,7 +61,7 @@ interface AttachedFile {
 const WELCOME_MESSAGE_TEMPLATE = {
   type: "assistant" as const,
   content:
-    "你好！我是你的校招教练。\n\n 你可以：\n• 拖拽岗位\n• 拖拽文件夹\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
+    "你好！我是你的校招教练。\n\n 你可以：\n\n• 拖拽岗位\n\n• 拖拽文件夹\n\n• 直接向我提问！\n\n有什么我可以帮助你的吗？",
   mode: "global" as const,
 }
 
@@ -88,6 +88,7 @@ export function FixedChatPanel({
   const [isDragOver, setIsDragOver] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
   const [isResumeDialogOpen, setIsResumeDialogOpen] = useState(false)
   const [availableResumes, setAvailableResumes] = useState<Resume[]>([])
   const [isLoadingResumes, setIsLoadingResumes] = useState(false)
@@ -99,6 +100,14 @@ export function FixedChatPanel({
   const analysisJobs = analysisState?.jobs || []
   const analysisFolders = analysisState?.folders || []
   const mainFolder = analysisFolders[0] || null
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  }
+
+  useEffect(() => {
+    scrollToBottom()
+  }, [messages])
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files
@@ -368,8 +377,22 @@ ${content.trim()}
       jobs = analysisJobs.map((job) => String(job.id))
     }
 
-    if (currentMode === "folder") {
-      folders = analysisFolders.map((folder) => String(folder.id))
+    if (currentMode === "folder" && analysisFolders.length > 0) {
+      const hasSentFolderMessageBefore = messages.some(
+        (msg) => msg.type === "user" && msg.mode === "folder"
+      );
+
+      if (!hasSentFolderMessageBefore) {
+        const folderDetails = analysisFolders
+          .map(folder => `你必须用sql工具查询文件夹与关联岗位信息来回答问题: ${folder.folder_name} (folder.id: ${folder.id})`)
+          .join("\n");
+        finalMessage = `${folderDetails}\n\n--- 用户问题 ---\n${finalMessage}`;
+        folders = undefined; // 信息已在 message 中，首次不传
+      } else {
+        folders = analysisFolders.map((folder) => String(folder.id));
+      }
+    } else if (currentMode === "folder") {
+      folders = analysisFolders.map((folder) => String(folder.id));
     }
 
     // 流式 assistant 消息
@@ -590,7 +613,7 @@ ${content.trim()}
             <Button variant="ghost" size="icon" onClick={handleHistoryClick} title="历史对话">
               <Clock className="w-5 h-5" />
             </Button>
-            {currentMode !== "global" && (
+            {currentMode == "job" && (
               <Button variant="ghost" size="sm" onClick={switchToGlobalMode}>
                 切换到全局
               </Button>
@@ -663,11 +686,11 @@ ${content.trim()}
       </div>
 
       {/* 消息列表 */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar" style={{ scrollbarWidth: 'none' }}>
         {messages.map((message) => (
           <div key={message.id} className={`flex ${message.type === "user" ? "justify-end" : "justify-start"}`}>
             <div
-              className={`max-w-[85%] rounded-lg p-3 ${
+              className={`max-w-[85%] rounded-lg p-3 break-words ${
                 message.type === "user"
                   ? message.mode === "job"
                     ? "bg-green-500 text-white"
@@ -709,9 +732,12 @@ ${content.trim()}
                       code: ({node, ...props}) => <code className="bg-gray-100 px-1 rounded text-xs" {...props} />,
                       p: ({node, ...props}) => <div className="mb-1" {...props} />,
                       a: ({node, ...props}) => <a className="text-blue-600 underline" target="_blank" rel="noopener noreferrer" {...props} />,
+                      pre: ({ node, ...props }) => <pre className="whitespace-pre-wrap break-all" {...props} />,
                     }}
                   >
-                    {message.content}
+                    {message.content === WELCOME_MESSAGE_TEMPLATE.content
+                        ? message.content
+                        : message.content.replace(/(\r\n|\n){3,}/g, "\n\n")}
                   </ReactMarkdown>
                 ) : (
                   message.content
@@ -733,6 +759,7 @@ ${content.trim()}
             </div>
           </div>
         ))}
+        <div ref={messagesEndRef} />
       </div>
 
       {/* 输入框和快捷操作 */}

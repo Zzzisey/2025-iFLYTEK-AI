@@ -25,20 +25,28 @@ export function FolderStats({ folder, jobs }: FolderStatsProps) {
 
   const jobsAfterScreening = 
     (statusCounts['笔试中'] || 0) +
-    (statusCounts['面试中'] || 0) +
+    (statusCounts['一面中'] || 0) +
+    (statusCounts['二面中'] || 0) +
+    (statusCounts['n面中'] || 0) +
     (statusCounts['offer'] || 0) +
-    (statusCounts['笔试挂'] || 0) +
-    (statusCounts['面试挂'] || 0);
+    (statusCounts['一面挂'] || 0)+
+    (statusCounts['二面挂'] || 0) +
+    (statusCounts['n面挂'] || 0) +
+    (statusCounts['笔试挂'] || 0) ;
 
   const interviewJobs = 
-    (statusCounts['面试中'] || 0) +
+    (statusCounts['一面中'] || 0) +
+    (statusCounts['二面中'] || 0) +
+    (statusCounts['n面中'] || 0) +
     (statusCounts['offer'] || 0) +
-    (statusCounts['面试挂'] || 0);
+    (statusCounts['一面挂'] || 0)+
+    (statusCounts['二面挂'] || 0) +
+    (statusCounts['n面挂'] || 0) ;
 
   // 简历通过率
   const resumePassRate = totalApplied > 0 ? (jobsAfterScreening / totalApplied) * 100 : 0;
-  // 面试通过率（获得面试机会转化成offer的概率）
-  const interviewToOfferRate = interviewJobs > 0 ? ((statusCounts['offer'] || 0) / interviewJobs) * 100 : 0;
+  // 面试通过率（面试通过的概率）
+  const interviewToOfferRate = interviewJobs > 0 ? ((statusCounts['二面中'] + statusCounts['offer'] + statusCounts['n面中'] || 0) / interviewJobs) * 100 : 0;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

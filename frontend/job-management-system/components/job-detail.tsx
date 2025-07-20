@@ -283,11 +283,15 @@ export function JobDetail({ job, onBack, onUpdateJob }: JobDetailProps) {
                       <SelectItem value="待投递">待投递</SelectItem>
                       <SelectItem value="初筛中">初筛中</SelectItem>
                       <SelectItem value="笔试中">笔试中</SelectItem>
-                      <SelectItem value="面试中">面试中</SelectItem>
+                      <SelectItem value="一面中">一面中</SelectItem>
+                      <SelectItem value="二面中">二面中</SelectItem>
+                      <SelectItem value="n面中">n面中</SelectItem>
                       <SelectItem value="offer">offer</SelectItem>
                       <SelectItem value="初筛挂">初筛挂</SelectItem>
                       <SelectItem value="笔试挂">笔试挂</SelectItem>
-                      <SelectItem value="面试挂">面试挂</SelectItem>
+                      <SelectItem value="一面挂">一面挂</SelectItem>
+                      <SelectItem value="二面挂">二面挂</SelectItem>
+                      <SelectItem value="n面挂">n面挂</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

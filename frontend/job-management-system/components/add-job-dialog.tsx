@@ -296,11 +296,15 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
                   <option value="待投递">待投递</option>
                   <option value="初筛中">初筛中</option>
                   <option value="笔试中">笔试中</option>
-                  <option value="面试中">面试中</option>
+                  <option value="一面中">一面中</option>
+                  <option value="二面中">二面中</option>
+                  <option value="n面中">n面中</option>
                   <option value="offer">offer</option>
                   <option value="初筛挂">初筛挂</option>
                   <option value="笔试挂">笔试挂</option>
-                  <option value="面试挂">面试挂</option>
+                  <option value="一面挂">一面挂</option>
+                  <option value="二面挂">二面挂</option>
+                  <option value="n面挂">n面挂</option>
                 </select>
               </div>
               <Textarea placeholder="工作职责" value={form.description} onChange={e => handleManualChange("description", e.target.value)} className="h-24" />

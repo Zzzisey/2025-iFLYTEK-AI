@@ -8,7 +8,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, relationship
 
 
-class EducationLevel(enum.Enum):
+class EducationLevel(str, enum.Enum):
     associate = "associate"
     bachelor  = "bachelor"
     master    = "master"
@@ -20,11 +20,15 @@ class JobStatus(enum.Enum):
     TO_DELIVER = '待投递'
     INITIAL_SCREENING = '初筛中'
     WRITTEN_TEST = '笔试中'
-    INTERVIEW = '面试中'
+    INTERVIEW_1 = '一面中'
+    INTERVIEW_2 = '二面中'
+    INTERVIEW_N = 'n面中'
     OFFER = 'offer'
     SCREENING_FAILED = '初筛挂'
     TEST_FAILED = '笔试挂'
-    INTERVIEW_FAILED= '面试挂'
+    INTERVIEW_1_FAILED = '一面挂'
+    INTERVIEW_2_FAILED = '二面挂'
+    INTERVIEW_N_FAILED = 'n面挂'
 
 
 class Job(Base):

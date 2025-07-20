@@ -14,6 +14,7 @@ from langchain_community.chat_models import ChatSparkLLM
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from .component.simple_tool import create_current_date_query_node
 from .component.search_tool import create_search_query_node
+from .component.text2sql import create_text_to_sql_node
 from .prompt import SYSTEM_PROMPT_TEMPLATE, SUMMARY_PROMPT_TEMPLATE
 from app.schemas.agent import AgentState
 import asyncio
@@ -24,6 +25,7 @@ logger = structlog.get_logger(__name__)
 TOOL_REGISTRY = [
     {"type": "date", "description": "获取当前日期。"},
     {"type": "search", "description": "查询网络实时信息。"},
+    {"type": "text_to_sql", "description": "根据自然语言描述生成并校验SQL查询语句。"},
 ]
 
 def get_tool_prompt():
@@ -110,6 +112,12 @@ async def tool_router(state: AgentState) -> AgentState:
             result = await tool_node({"task": task})
             tool_results.append({"type": tool_type, "result": result})
             print(f"[DEBUG][tool_router] Tool call result: type={tool_type}, result={result}")
+        elif tool_type == "text_to_sql":
+            tool_node = create_text_to_sql_node()
+            user_id = getattr(state, "user", None)
+            logger.info("[tool_router] calling tool", tool_type=tool_type, task=task, user_id=user_id)
+            result = await tool_node({"task": task, "user_id": user_id})
+            tool_results.append({"type": tool_type, "result": result})
         else:
             logger.warning("[react_stream_agent] tool_router: unknown tool type", tool_type=tool_type)
             tool_results.append({"type": tool_type, "result": None, "error": "Unknown tool type"})
@@ -190,5 +198,4 @@ async def stream_invoke(message: str, user: Any, conversation_id: str) -> AsyncG
             yield chunk
     except Exception as e:
         logger.error("[react_stream_agent] stream_invoke error", error=str(e))
-        yield "[ERROR] " + str(e) 
-
+        yield "[ERROR] " + str(e)
