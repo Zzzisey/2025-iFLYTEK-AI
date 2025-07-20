@@ -175,7 +175,7 @@ class GraphRAGAPI:
 def create_graphrag_query_node(
 ) -> Callable[
     [GraphRAGQueryInputState],
-    Coroutine[Any, Any, Dict[str, List[GraphRAGQueryOutputState] | List[str]]],
+    Coroutine[Any, Any, Dict[str, List[Dict[str, Any]] | List[str]]],
 ]:
     """
     创建GraphRAG查询节点，用于LangGraph工作流。
@@ -188,7 +188,7 @@ def create_graphrag_query_node(
 
     async def graphrag_query(
         state: Dict[str, Any],
-    ) -> Dict[str, List[GraphRAGQueryOutputState] | List[str]]:
+    ) -> Dict[str, List[Dict[str, Any]] | List[str]]:
         """
         执行GraphRAG查询并返回结果。
         """
@@ -217,10 +217,10 @@ def create_graphrag_query_node(
                             "statement": "",
                             "parameters":"",
                             "errors": errors,
-                            "records": {"result": search_result["response"]},
+                            "records": {"result": search_result.get("response")},
                             "steps": ["execute_graphrag_query"],
                         }
-                    )
+                    ).model_dump()
                 ],
                 "steps": ["execute_graphrag_query"],
             }

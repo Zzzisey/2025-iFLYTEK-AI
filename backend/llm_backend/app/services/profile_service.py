@@ -98,7 +98,8 @@ class ProfileService:
         doc = result.scalar_one_or_none()
         if not doc:
             raise Exception('简历不存在')
-        return f"https://{self.bucket}.{self.endpoint}/{doc.resume_url}"
+        # doc.resume_url 已经是完整的URL，直接返回即可
+        return doc.resume_url
     
     async def get_resume_name(self, doc_id: int) -> str:
         result = await self.db.execute(
@@ -120,14 +121,33 @@ class ProfileService:
         key = doc.resume_url.rsplit("/", 1)[-1]
         client = self._get_oss_client()
 
-        try:
-            oss_obj = client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=key))
+         # 1. 设定目标目录
+        target_dir = os.path.join(
+            os.path.dirname(__file__),  # 当前py文件目录
+            "mock_interview", "resumes"
+        )
+        os.makedirs(target_dir, exist_ok=True)  # 确保目录存在
 
-            data: bytes = oss_obj.body.read()          # 直接读完
-            tmp_file = tempfile.NamedTemporaryFile(delete=False)
+        # 2. 提取原始文件后缀
+        _, ext = os.path.splitext(doc.resume_name or key)  # 优先用数据库里的原始文件名
+        if not ext:
+            ext = ".tmp"  # 没有后缀时兜底
+
+        try:
+            logger.info(f"Attempting to download resume {doc_id} with key '{key}' from bucket '{self.bucket}'")
+            oss_obj = client.get_object(oss.GetObjectRequest(bucket=self.bucket, key=key))
+            data: bytes = oss_obj.body.read()
+
+            # 3. 在目标目录下创建带后缀的临时文件
+            tmp_file = tempfile.NamedTemporaryFile(delete=False, dir=target_dir, suffix=ext)
             tmp_file.write(data)
-            tmp_file.close()          
+            tmp_file.close()
+            logger.info(f"Successfully downloaded resume {doc_id} to temporary file {tmp_file.name}")
             return tmp_file.name
         except Exception as e:
-            logger.error(f"Failed to download resume {doc_id}: {e}")
-            raise
+            logger.error(
+                f"Failed to download resume {doc_id} with key '{key}'. "
+                f"The file may not exist in OSS bucket '{self.bucket}' or there might be a network issue. "
+                f"Underlying error: {e}"
+            )
+            raise Exception(f"无法从云端存储下载简历文件 (ID: {doc_id})，请检查文件是否存在。") from e

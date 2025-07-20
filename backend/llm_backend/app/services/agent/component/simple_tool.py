@@ -24,7 +24,7 @@ class SimpleDateAPI:
 def create_current_date_query_node(
 ) -> Callable[
     [CurrentDateQueryInputState],
-    Coroutine[Any, Any, Dict[str, List[CurrentDateQueryOutputState] | List[str]]],
+    Coroutine[Any, Any, Dict[str, List[Dict[str, Any]] | List[str]]],
 ]:
     """
     创建当前日期查询节点，用于LangGraph工作流。
@@ -35,7 +35,7 @@ def create_current_date_query_node(
     """
     async def current_date_query(
         state: Dict[str, Any],
-    ) -> Dict[str, List[CurrentDateQueryOutputState] | List[str]]:
+    ) -> Dict[str, List[Dict[str, Any]] | List[str]]:
         errors = list()
         current_date = ""
         try:
@@ -51,7 +51,7 @@ def create_current_date_query_node(
                         "errors": errors,
                         "steps": ["get_current_date"],
                     }
-                )
+                ).dict()
             ],
             "steps": ["get_current_date"],
         }

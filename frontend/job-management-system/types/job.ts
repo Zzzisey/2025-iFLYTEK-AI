@@ -15,6 +15,7 @@ export interface JobFile {
   folder_id: number | null
   user_id: number
   position_name: string
+  company_name?: string // <-- Add this
   workplace: string
   min_salary: number
   max_salary: number

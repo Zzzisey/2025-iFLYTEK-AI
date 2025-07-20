@@ -7,7 +7,7 @@ from langgraph.graph import add_messages
 class RouterOutput(BaseModel):
     logic: Optional[str] = None
     type: Optional[Literal["irrelevant_query", "general_query", "complex_query", "image_query", "file_query"]] = None
-    question: Optional[str] = None
+    task: Optional[str] = None
 
 
 class AgentState(BaseModel):
@@ -21,8 +21,8 @@ class AgentState(BaseModel):
     router: Optional[RouterOutput] = None
     # Steps taken (for tool chains, etc)
     steps: List[str] = Field(default_factory=list)
-    # User's question (current turn)
-    question: Optional[str] = None
+    # User's task (current turn)
+    task: Optional[str] = None
     # Final answer (for all agents, with or without tool_call)
     answer: Optional[str] = None
     # Tool calls requested by LLM (for react agent)
@@ -34,7 +34,7 @@ class AgentState(BaseModel):
 
 
 class ToolSelectionInputState(BaseModel):
-    question: str
+    task: str
     context: Any
 
 

@@ -4,12 +4,10 @@
 """A file containing prompts definition."""
 
 SUMMARIZE_PROMPT = """
-You are a helpful assistant responsible for generating a comprehensive summary of the data provided below.
-Given one or more entities, and a list of descriptions, all related to the same entity or group of entities.
-Please concatenate all of these into a single, comprehensive description. Make sure to include information collected from all the descriptions.
-If the provided descriptions are contradictory, please resolve the contradictions and provide a single, coherent summary.
-Make sure it is written in third person, and include the entity names so we have the full context.
-Limit the final description length to {max_length} words.
+您是一个聪明的助手，负责生成下面提供的数据的综合摘要。给定一个或多个实体，以及一个描述列表，所有实体都与同一实体或实体组相关。
+请将所有这些合并成一个唯一的、全面的描述。确保包括从所有描述中收集的信息。如果所提供的描述是矛盾的，请解决矛盾，并提供一个唯一的连贯的总结。
+确保用第三人称写，并包括实体名称，这样我们就有了完整的上下文。
+字数不要超过 {max_length} .必须使用中文回答。
 
 #######
 -Data-

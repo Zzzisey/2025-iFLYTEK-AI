@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { X, Upload, FileText, ImageIcon, Sparkles } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
-import { getEnterpriseByName, createEnterprise, createJob, apiRequest } from "@/lib/api"
+import { getEnterpriseByName, createEnterprise, createJob, parseAndCreateJob } from "@/lib/api"
 
 interface AddJobDialogProps {
   folderId: string
@@ -53,7 +53,7 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
     description: "",
     requirements: "",
     notes: "",
-    status: "待申请",
+    status: "待投递",
   })
   // AI模式字段
   const [aiText, setAiText] = useState("")
@@ -65,6 +65,7 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
   const [companyId, setCompanyId] = useState<number | null>(null)
   const [companyLoading, setCompanyLoading] = useState(false)
   const [companyError, setCompanyError] = useState("")
+  const [companyOptions, setCompanyOptions] = useState<{ id: number; name: string }[]>([])
   // 标签相关
   const [tagInput, setTagInput] = useState("")
   const [tagOptions, setTagOptions] = useState<{ id: number; name: string }[]>([])
@@ -75,25 +76,35 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  // 公司输入框变化时，自动查找企业
-  const handleCompanyChange = async (value: string) => {
+  // 公司输入框变化时
+  const handleCompanyChange = (value: string) => {
     setForm(prev => ({ ...prev, company: value }))
     setCompanySearch(value)
     setCompanyId(null)
     setCompanyError("")
-    if (value.trim()) {
+  }
+
+  // 公司输入变化时自动查找
+  useEffect(() => {
+    if (companySearch.trim()) {
       setCompanyLoading(true)
-      try {
-        const res = await getEnterpriseByName(value.trim())
-        setCompanyId(res.id)
-        setCompanyError("")
-      } catch (err: any) {
-        setCompanyId(null)
-        setCompanyError("未找到该公司，将自动新建")
-      } finally {
-        setCompanyLoading(false)
-      }
+      getEnterpriseByName(companySearch.trim())
+        .then(res => {
+          const options = res?.items || (Array.isArray(res) ? res : [])
+          setCompanyOptions(options)
+        })
+        .catch(() => setCompanyOptions([]))
+        .finally(() => setCompanyLoading(false))
+    } else {
+      setCompanyOptions([])
     }
+  }, [companySearch])
+
+  // 选择公司
+  const handleSelectCompany = (company: { id: number; name: string }) => {
+    setForm(prev => ({ ...prev, company: company.name }))
+    setCompanyId(company.id)
+    setCompanyOptions([])
   }
 
   // 标签输入变化时自动查找
@@ -189,12 +200,20 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
   }
 
   const handleAiSubmit = async () => {
+    if (!aiText.trim()) {
+      alert("请粘贴职位信息文本")
+      return
+    }
     setIsProcessing(true)
-    // TODO: 这里应调用AI解析逻辑
-    setTimeout(() => {
-      setIsProcessing(false)
+    try {
+      await parseAndCreateJob(aiText, folderId)
+      if (typeof onJobAdded === 'function') onJobAdded()
       onClose()
-    }, 2000)
+    } catch (err: any) {
+      alert("智能创建岗位失败: " + (err.message || "未知错误"))
+    } finally {
+      setIsProcessing(false)
+    }
   }
 
   const handleFileDrop = (e: React.DragEvent) => {
@@ -215,7 +234,6 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
               <X className="w-6 h-6" />
             </Button>
           </div>
-          <p className="text-gray-600 mt-1">支持单个岗位信息输入，AI将自动提取关键信息</p>
         </div>
 
         <div className="p-6">
@@ -239,9 +257,28 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
           {tab === "manual" && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <Input placeholder="公司" value={form.company} onChange={e => handleCompanyChange(e.target.value)} />
-                {companyLoading && <div className="text-xs text-gray-400">公司检索中...</div>}
-                {companyError && <div className="text-xs text-orange-500">{companyError}</div>}
+                <div className="relative">
+                  <Input
+                    placeholder="公司"
+                    value={form.company}
+                    onChange={e => handleCompanyChange(e.target.value)}
+                    autoComplete="off"
+                  />
+                  {companyLoading && <div className="text-xs text-gray-400 px-1 py-1">公司检索中...</div>}
+                  {companyOptions.length > 0 && (
+                    <div className="absolute w-full border rounded bg-white mt-1 max-h-40 overflow-y-auto z-20 shadow-lg">
+                      {companyOptions.map(company => (
+                        <div
+                          key={company.id}
+                          className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
+                          onClick={() => handleSelectCompany(company)}
+                        >
+                          {company.name}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <Input placeholder="职位名称" value={form.position} onChange={e => handleManualChange("position", e.target.value)} />
                 <Input placeholder="工作地点" value={form.city} onChange={e => handleManualChange("city", e.target.value)} />
                 <Input placeholder="最低薪资" value={form.min_salary} onChange={e => handleManualChange("min_salary", e.target.value)} />
@@ -256,12 +293,18 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
                 <Input placeholder="专业要求（可选）" value={form.education_special} onChange={e => handleManualChange("education_special", e.target.value)} />
                 <Input placeholder="备注（可选）" value={form.notes} onChange={e => handleManualChange("notes", e.target.value)} />
                 <select className="border rounded px-2 py-1" value={form.status} onChange={e => handleManualChange("status", e.target.value)}>
-                  <option value="待申请">待申请</option>
-                  <option value="已投递">已投递</option>
-                  <option value="一面">一面</option>
-                  <option value="二面">二面</option>
-                  <option value="Offer">Offer</option>
-                  <option value="已结束">已结束</option>
+                  <option value="待投递">待投递</option>
+                  <option value="初筛中">初筛中</option>
+                  <option value="笔试中">笔试中</option>
+                  <option value="一面中">一面中</option>
+                  <option value="二面中">二面中</option>
+                  <option value="n面中">n面中</option>
+                  <option value="offer">offer</option>
+                  <option value="初筛挂">初筛挂</option>
+                  <option value="笔试挂">笔试挂</option>
+                  <option value="一面挂">一面挂</option>
+                  <option value="二面挂">二面挂</option>
+                  <option value="n面挂">n面挂</option>
                 </select>
               </div>
               <Textarea placeholder="工作职责" value={form.description} onChange={e => handleManualChange("description", e.target.value)} className="h-24" />
@@ -328,14 +371,6 @@ export function AddJobDialog({ folderId, onClose, onJobAdded }: AddJobDialogProp
                   }}
                   accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
                 />
-                <div className="flex justify-between items-center mt-4">
-                  <Button asChild variant="outline" className="rounded-lg px-4 py-2 text-base">
-                    <label htmlFor="file-upload" className="cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-                      上传文件
-                    </label>
-                  </Button>
-                  {aiFile && <div className="text-sm text-blue-600">已选择文件：{aiFile.name}</div>}
-                </div>
               </div>
               <Button onClick={handleAiSubmit} disabled={isProcessing} className="w-full rounded-xl py-3 text-lg font-semibold mt-4">
                 {isProcessing ? "智能解析中..." : "智能解析职位信息"}

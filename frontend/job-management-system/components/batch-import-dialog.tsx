@@ -1,34 +1,48 @@
 "use client"
 
 import type React from "react"
-
-import { useState, useCallback } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
-import { X, Upload, FileText, ImageIcon, FileSpreadsheet, File, Check, AlertCircle, Sparkles } from "lucide-react"
+import { useState, useCallback, useRef, useEffect } from "react"
+import { useToast } from "../hooks/use-toast"
+import { extractFromFile, batchCreateJobs } from "../lib/api"
+import { Button } from "./ui/button"
+import { Card, CardContent } from "./ui/card"
+import { X, Upload, FileText, ImageIcon, FileSpreadsheet, File, Check, AlertCircle, Sparkles, Trash2 } from "lucide-react"
 
 interface BatchImportDialogProps {
   folderId: string
   onClose: () => void
+  onImportSuccess?: () => void
 }
 
 interface UploadFile {
   id: string
   file: File
-  status: "pending" | "processing" | "completed" | "error"
-  progress: number
+  status: "pending" | "processing" | "completed" | "error" | "canceled"
   extractedData?: any
   errorMessage?: string
 }
 
-export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps) {
+const MAX_CONCURRENT_UPLOADS = 3;
+
+export function BatchImportDialog({ folderId, onClose, onImportSuccess }: BatchImportDialogProps) {
   const [uploadFiles, setUploadFiles] = useState<UploadFile[]>([])
   const [isDragOver, setIsDragOver] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
+  const [isImporting, setIsImporting] = useState(false)
+  const { toast } = useToast()
+  const abortControllerRef = useRef<AbortController | null>(null)
+
+  // 组件卸载时取消请求
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+    }
+  }, [])
 
   const getFileIcon = (file: File) => {
-    if (file.type.startsWith("image/")) return Image
+    if (file.type.startsWith("image/")) return ImageIcon
     if (file.type.includes("sheet") || file.name.endsWith(".xlsx") || file.name.endsWith(".csv")) return FileSpreadsheet
     if (file.type.includes("document") || file.name.endsWith(".docx") || file.name.endsWith(".pdf")) return FileText
     return File
@@ -56,7 +70,6 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setIsDragOver(false)
-
     const files = Array.from(e.dataTransfer.files)
     addFiles(files)
   }, [])
@@ -65,17 +78,16 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
     if (e.target.files) {
       const files = Array.from(e.target.files)
       addFiles(files)
+      e.target.value = "" // 重置输入，以便可以再次选择相同的文件
     }
   }
 
   const addFiles = (files: File[]) => {
     const newUploadFiles: UploadFile[] = files.map((file) => ({
-      id: Date.now().toString() + Math.random().toString(),
+      id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
       file,
       status: "pending",
-      progress: 0,
     }))
-
     setUploadFiles((prev) => [...prev, ...newUploadFiles])
   }
 
@@ -83,84 +95,142 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
     setUploadFiles((prev) => prev.filter((f) => f.id !== fileId))
   }
 
+  const clearAllFiles = () => {
+    setUploadFiles([])
+  }
+
   const startProcessing = async () => {
     setIsProcessing(true)
+    abortControllerRef.current = new AbortController()
+    const signal = abortControllerRef.current.signal
 
-    for (const uploadFile of uploadFiles) {
-      if (uploadFile.status !== "pending") continue
+    const pendingFiles = uploadFiles.filter((f) => f.status === "pending")
+    
+    // 设置初始状态为“处理中”
+    setUploadFiles(prev => prev.map(f => pendingFiles.some(pf => pf.id === f.id) ? { ...f, status: "processing" } : f));
 
-      // 更新状态为处理中
-      setUploadFiles((prev) =>
-        prev.map((f) => (f.id === uploadFile.id ? { ...f, status: "processing", progress: 0 } : f)),
-      )
-
-      // 模拟处理进度
-      for (let progress = 0; progress <= 100; progress += 10) {
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        setUploadFiles((prev) => prev.map((f) => (f.id === uploadFile.id ? { ...f, progress } : f)))
+    const processFile = async (uploadFile: UploadFile) => {
+      if (signal.aborted) {
+        setUploadFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: "canceled" } : f));
+        return;
       }
 
-      // 模拟处理结果
-      const success = Math.random() > 0.2 // 80% 成功率
-
-      setUploadFiles((prev) =>
-        prev.map((f) =>
-          f.id === uploadFile.id
-            ? {
-                ...f,
-                status: success ? "completed" : "error",
-                progress: 100,
-                extractedData: success
-                  ? {
-                      company: "示例公司",
-                      position: "示例职位",
-                      salary: "10-20K",
-                    }
-                  : undefined,
-                errorMessage: success ? undefined : "文件格式不支持或内容无法识别",
-              }
-            : f,
-        ),
-      )
+      try {
+        const extractedData = await extractFromFile(uploadFile.file, signal)
+        if (signal.aborted) throw new DOMException('请求已取消', 'AbortError');
+        
+        setUploadFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: "completed", extractedData } : f));
+      } catch (error: any) {
+        if (error.name === 'AbortError') {
+          console.log(`文件 ${uploadFile.file.name} 的处理已被取消。`)
+          setUploadFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: "canceled", errorMessage: "处理被取消" } : f));
+        } else {
+          console.error("文件处理错误:", error)
+          setUploadFiles(prev => prev.map(f => f.id === uploadFile.id ? { ...f, status: "error", errorMessage: error.message || "文件处理失败" } : f));
+        }
+      }
     }
 
+    const queue = [...pendingFiles]
+    const activePromises = new Set<Promise<void>>()
+
+    const run = () => {
+      while (activePromises.size < MAX_CONCURRENT_UPLOADS && queue.length > 0) {
+        const fileToProcess = queue.shift()
+        if (fileToProcess) {
+          const promise = processFile(fileToProcess).finally(() => {
+            activePromises.delete(promise)
+            run()
+          })
+          activePromises.add(promise)
+        }
+      }
+
+      if (activePromises.size === 0 && queue.length === 0) {
+        setIsProcessing(false)
+        abortControllerRef.current = null
+      }
+    }
+
+    run()
+  }
+
+  const cancelProcessing = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+    }
     setIsProcessing(false)
+  }
+
+  const handleBatchImport = async () => {
+    const completedFiles = uploadFiles.filter((f) => f.status === "completed" && f.extractedData)
+    if (completedFiles.length === 0) {
+      toast({
+        title: "没有可导入的岗位",
+        description: "请先处理文件并确保至少有一个成功提取的岗位。",
+        variant: "destructive",
+      })
+      return
+    }
+
+    const jobsToCreate = completedFiles.flatMap((f) => f.extractedData)
+
+    setIsImporting(true)
+    try {
+      await batchCreateJobs(jobsToCreate, folderId)
+      toast({
+        title: "导入成功",
+        description: `成功导入 ${jobsToCreate.length} 个岗位。`,
+      })
+      if (onImportSuccess) {
+        onImportSuccess()
+      }
+      onClose()
+    } catch (error: any) {
+      console.error("Batch import error:", error)
+      toast({
+        title: "导入失败",
+        description: error.message || "批量导入时发生未知错误。",
+        variant: "destructive",
+      })
+    } finally {
+      setIsImporting(false)
+    }
   }
 
   const completedCount = uploadFiles.filter((f) => f.status === "completed").length
   const errorCount = uploadFiles.filter((f) => f.status === "error").length
+  const pendingCount = uploadFiles.filter(f => f.status === 'pending').length;
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-        {/* 头部 */}
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
         <div className="p-6 border-b border-gray-200">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-semibold text-gray-900">批量导入岗位</h2>
               <p className="text-gray-600">支持图片、表格、文档等多种格式，AI将自动提取岗位信息</p>
             </div>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={onClose} disabled={isImporting}>
               <X className="w-5 h-5" />
             </Button>
           </div>
         </div>
 
-        <div className="p-6 space-y-6">
-          {/* 文件上传区域 */}
+        <div className="p-6 space-y-6 overflow-y-auto flex-1">
           <div
-            className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
+            className={`border-2 border-dashed rounded-lg p-4 text-center transition-colors ${
               isDragOver ? "border-blue-400 bg-blue-50" : "border-gray-300"
             }`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
-            <Upload className={`w-12 h-12 mx-auto mb-4 ${isDragOver ? "text-blue-500" : "text-gray-400"}`} />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">
+            <Upload className={`w-8 h-8 mx-auto mb-2 ${isDragOver ? "text-blue-500" : "text-gray-400"}`} />
+            <h3 className="text-base font-medium text-gray-900 mb-1">
               {isDragOver ? "松开以上传文件" : "拖拽文件到这里或点击选择"}
             </h3>
-            <p className="text-gray-600 mb-4">支持 JPG、PNG、PDF、Word、Excel、CSV 等格式，单个文件不超过 10MB</p>
+            <p className="text-sm text-gray-600 mb-2">支持 JPG、PNG、PDF、Word、Excel、CSV 等格式</p>
             <input
               type="file"
               multiple
@@ -168,50 +238,37 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
               onChange={handleFileSelect}
               className="hidden"
               id="file-upload"
+              disabled={isProcessing || isImporting}
             />
-            <Button asChild>
-              <label htmlFor="file-upload" className="cursor-pointer">
+            <Button asChild size="sm">
+              <label htmlFor="file-upload" className={`cursor-pointer ${isProcessing || isImporting ? 'opacity-50 cursor-not-allowed' : ''}`}>
                 选择文件
               </label>
             </Button>
           </div>
 
-          {/* 支持的文件类型说明 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card>
-              <CardContent className="p-4 text-center">
-                <ImageIcon className="w-8 h-8 text-purple-500 mx-auto mb-2" />
-                <h4 className="font-medium text-gray-900">图片文件</h4>
-                <p className="text-sm text-gray-600">JPG, PNG 格式的招聘截图</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4 text-center">
-                <FileSpreadsheet className="w-8 h-8 text-green-500 mx-auto mb-2" />
-                <h4 className="font-medium text-gray-900">表格文件</h4>
-                <p className="text-sm text-gray-600">Excel, CSV 格式的岗位列表</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4 text-center">
-                <FileText className="w-8 h-8 text-blue-500 mx-auto mb-2" />
-                <h4 className="font-medium text-gray-900">文档文件</h4>
-                <p className="text-sm text-gray-600">PDF, Word 格式的岗位描述</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* 文件列表 */}
           {uploadFiles.length > 0 && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold text-gray-900">文件列表 ({uploadFiles.length})</h3>
-                {uploadFiles.some((f) => f.status === "pending") && (
-                  <Button onClick={startProcessing} disabled={isProcessing}>
-                    <Sparkles className="w-4 h-4 mr-2" />
-                    {isProcessing ? "处理中..." : "开始处理"}
+                <div className="flex items-center space-x-2">
+                  <Button variant="outline" size="sm" onClick={clearAllFiles} disabled={isProcessing || isImporting}>
+                    <Trash2 className="w-4 h-4 mr-2" />
+                    全部清除
                   </Button>
-                )}
+                  {pendingCount > 0 && !isProcessing && (
+                    <Button onClick={startProcessing}>
+                      <Sparkles className="w-4 h-4 mr-2" />
+                      开始处理 ({pendingCount})
+                    </Button>
+                  )}
+                  {isProcessing && (
+                    <Button variant="destructive" onClick={cancelProcessing}>
+                      <X className="w-4 h-4 mr-2" />
+                      取消处理
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -235,15 +292,14 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
 
                             {uploadFile.status === "processing" && (
                               <div className="mt-2">
-                                <Progress value={uploadFile.progress} className="h-2" />
-                                <p className="text-xs text-gray-500 mt-1">AI正在提取信息... {uploadFile.progress}%</p>
+                                <p className="text-xs text-gray-500 mt-1">AI正在提取信息...</p>
                               </div>
                             )}
 
                             {uploadFile.status === "completed" && uploadFile.extractedData && (
                               <div className="mt-2 p-2 bg-green-50 rounded text-sm">
                                 <p className="text-green-800">
-                                  ✓ 已提取：{uploadFile.extractedData.company} - {uploadFile.extractedData.position}
+                                  ✓ 已提取：{uploadFile.extractedData.enterprise} - {uploadFile.extractedData.position_name}
                                 </p>
                               </div>
                             )}
@@ -251,6 +307,11 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
                             {uploadFile.status === "error" && (
                               <div className="mt-2 p-2 bg-red-50 rounded text-sm">
                                 <p className="text-red-800">✗ {uploadFile.errorMessage}</p>
+                              </div>
+                            )}
+                             {uploadFile.status === "canceled" && (
+                              <div className="mt-2 p-2 bg-yellow-50 rounded text-sm">
+                                <p className="text-yellow-800">⊘ {uploadFile.errorMessage}</p>
                               </div>
                             )}
                           </div>
@@ -262,12 +323,17 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
                               </div>
                             )}
                             {uploadFile.status === "error" && (
-                              <div className="w-6 h-6 bg-red-100 rounded-full flex items-center justify-center">
-                                <AlertCircle className="w-4 h-4 text-red-600" />
-                              </div>
+                               <>
+                                <div className="w-6 h-6 bg-red-100 rounded-full flex items-center justify-center">
+                                  <AlertCircle className="w-4 h-4 text-red-600" />
+                                </div>
+                                <Button variant="ghost" size="sm" onClick={() => removeFile(uploadFile.id)} disabled={isImporting}>
+                                  <X className="w-4 h-4" />
+                                </Button>
+                               </>
                             )}
-                            {uploadFile.status === "pending" && (
-                              <Button variant="ghost" size="sm" onClick={() => removeFile(uploadFile.id)}>
+                            {(uploadFile.status === "pending" || uploadFile.status === "canceled") && (
+                              <Button variant="ghost" size="sm" onClick={() => removeFile(uploadFile.id)} disabled={isProcessing || isImporting}>
                                 <X className="w-4 h-4" />
                               </Button>
                             )}
@@ -279,8 +345,7 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
                 })}
               </div>
 
-              {/* 处理结果统计 */}
-              {(completedCount > 0 || errorCount > 0) && (
+              {(completedCount > 0 || errorCount > 0) && !isProcessing && (
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                   <h4 className="font-medium text-blue-900 mb-2">处理结果</h4>
                   <div className="grid grid-cols-2 gap-4 text-sm">
@@ -297,13 +362,17 @@ export function BatchImportDialog({ folderId, onClose }: BatchImportDialogProps)
               )}
             </div>
           )}
+        </div>
 
-          {/* 操作按钮 */}
-          <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
-            <Button variant="outline" onClick={onClose}>
+        <div className="p-6 border-t border-gray-200">
+          <div className="flex justify-end space-x-3">
+            <Button variant="outline" onClick={onClose} disabled={isImporting}>
               取消
             </Button>
-            {completedCount > 0 && <Button onClick={onClose}>导入 {completedCount} 个岗位</Button>}
+            <Button onClick={handleBatchImport} disabled={isProcessing || isImporting || completedCount === 0}>
+              {isImporting && <Sparkles className="w-4 h-4 mr-2 animate-spin" />}
+              {isImporting ? "正在导入..." : `导入 ${completedCount > 0 ? `${completedCount} ` : ''}个岗位`}
+            </Button>
           </div>
         </div>
       </div>

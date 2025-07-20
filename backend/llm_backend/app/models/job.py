@@ -8,7 +8,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, relationship
 
 
-class EducationLevel(enum.Enum):
+class EducationLevel(str, enum.Enum):
     associate = "associate"
     bachelor  = "bachelor"
     master    = "master"
@@ -19,12 +19,16 @@ class EducationLevel(enum.Enum):
 class JobStatus(enum.Enum):
     TO_DELIVER = '待投递'
     INITIAL_SCREENING = '初筛中'
-    WRITTEN_TEST = '笔试'
-    FIRST_INTERVIEW = '一面'
-    SECOND_INTERVIEW = '二面'
-    NTH_INTERVIEW = 'n面'
+    WRITTEN_TEST = '笔试中'
+    INTERVIEW_1 = '一面中'
+    INTERVIEW_2 = '二面中'
+    INTERVIEW_N = 'n面中'
     OFFER = 'offer'
-    CLOSED = '已结束'
+    SCREENING_FAILED = '初筛挂'
+    TEST_FAILED = '笔试挂'
+    INTERVIEW_1_FAILED = '一面挂'
+    INTERVIEW_2_FAILED = '二面挂'
+    INTERVIEW_N_FAILED = 'n面挂'
 
 
 class Job(Base):
@@ -32,22 +36,22 @@ class Job(Base):
 
     id               = Column(Integer, primary_key=True)
     enterprise_id    = Column(BigInteger, ForeignKey("enterprise.id"), nullable=False)
-    folder_id        = Column(BigInteger, ForeignKey("folder.id"), nullable=True)
+    folder_id        = Column(BigInteger, ForeignKey("folder.id"), nullable=False)
     user_id          = Column(Integer, ForeignKey("users.id"),   nullable=False)
 
     position_name    = Column(String(100), nullable=False)
-    workplace        = Column(String(100), nullable=False)
+    workplace        = Column(String(100), nullable=True)
 
-    min_salary       = Column(Integer, nullable=False)
-    max_salary       = Column(Integer, nullable=False)
+    min_salary       = Column(Integer, nullable=True)
+    max_salary       = Column(Integer, nullable=True)
 
-    education_level  = Column(Enum(EducationLevel), nullable=False)
+    education_level  = Column(Enum(EducationLevel), nullable=True)
     education_special= Column(String(100))
 
     responsibilities = Column(Text, nullable=False)
     requirement      = Column(Text, nullable=False)
 
-    status           = Column(Enum(JobStatus), default=JobStatus.TO_DELIVER, nullable=False)
+    status           = Column(Enum(JobStatus), default=JobStatus.TO_DELIVER, nullable=True)
     user_comment     = Column(Text)
 
     created_at       = Column(DateTime,  nullable=False)
@@ -74,4 +78,3 @@ class Job(Base):
     # 便于调试
     def __repr__(self) -> str:
         return f"<Job(id={self.id}, title='{self.position_title}')>"
-

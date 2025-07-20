@@ -32,6 +32,7 @@ import { BatchImportDialog } from "@/components/batch-import-dialog"
 import { SelectionBox } from "@/components/selection-box"
 import { MockInterviewDialog } from "@/components/mock-interview-dialog"
 import { getEnterpriseById, deleteJob as deleteJobAPI, updateJob as updateJobAPI, getFolders, getJobs, apiRequest } from "@/lib/api"
+import { getStatusBadgeClass } from "@/lib/utils"
 
 interface MainContentProps {
   jobs: JobFile[]
@@ -45,15 +46,6 @@ interface MainContentProps {
   setJobs: (jobs: JobFile[]) => void
   onDragStart: (items: { type: "jobs" | "folder"; jobs: JobFile[]; folder?: JobFolder }) => void
   onJobAdded?: () => void
-}
-
-const statusColors = {
-  待申请: "bg-gray-100 text-gray-800",
-  已投递: "bg-blue-100 text-blue-800",
-  一面: "bg-yellow-100 text-yellow-800",
-  二面: "bg-orange-100 text-orange-800",
-  Offer: "bg-green-100 text-green-800",
-  已结束: "bg-red-100 text-red-800",
 }
 
 export function MainContent({
@@ -121,32 +113,6 @@ export function MainContent({
     [filteredJobs],
   )
 
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      setIsMultiSelectMode(true)
-      if (e.key === "a" || e.key === "A") {
-        e.preventDefault() // Prevent default browser select all
-        handleSelectAll(true)
-      }
-    }
-  }
-
-  const handleKeyUp = (e: KeyboardEvent) => {
-    if (!e.ctrlKey && !e.metaKey) {
-      setIsMultiSelectMode(false)
-    }
-  }
-
-  useEffect(() => {
-    window.addEventListener("keydown", handleKeyDown)
-    window.addEventListener("keyup", handleKeyUp)
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown)
-      window.removeEventListener("keyup", handleKeyUp)
-    }
-  }, [handleSelectAll])
-
   const handleJobSelect = (jobId: number, checked: boolean) => {
     if (checked) {
       setSelectedJobs((prev) => [...prev, jobId])
@@ -159,13 +125,22 @@ export function MainContent({
     e.dataTransfer.effectAllowed = "move"
     e.dataTransfer.setData("text/plain", job.id.toString())
 
+    const addCompanyNameToJobs = (jobsToDrag: JobFile[]): JobFile[] => {
+      return jobsToDrag.map(j => ({
+        ...j,
+        company_name: companyMap[j.enterprise_id] || '未知公司'
+      }));
+    };
+
     if (selectedJobs.length > 1 && selectedJobs.includes(job.id)) {
       // 拖拽多个选中的岗位
-      const draggedJobs = jobs.filter((j) => selectedJobs.includes(j.id))
-      onDragStart({ type: "jobs", jobs: draggedJobs })
+      const draggedJobsRaw = jobs.filter((j) => selectedJobs.includes(j.id))
+      const draggedJobsWithCompany = addCompanyNameToJobs(draggedJobsRaw);
+      onDragStart({ type: "jobs", jobs: draggedJobsWithCompany })
     } else {
       // 拖拽单个岗位
-      onDragStart({ type: "jobs", jobs: [job] })
+      const jobWithCompany = addCompanyNameToJobs([job]);
+      onDragStart({ type: "jobs", jobs: jobWithCompany })
     }
   }
 
@@ -178,16 +153,12 @@ export function MainContent({
   }
 
   const handleCardClick = (jobId: number, e: React.MouseEvent) => {
-    if (e.ctrlKey || e.metaKey || isMultiSelectMode) {
+    if (isMultiSelectMode) {
       e.preventDefault()
       const isSelected = selectedJobs.includes(jobId)
       handleJobSelect(jobId, !isSelected)
     } else {
-      if (selectedJobs.length > 0) {
-        setSelectedJobs([])
-      } else {
-        onSelectJob(jobId)
-      }
+      onSelectJob(jobId)
     }
   }
 
@@ -300,11 +271,6 @@ export function MainContent({
         if (jobId) {
           if (intersects && !newSelectedJobIds.includes(jobId)) {
             newSelectedJobIds.push(jobId)
-          } else if (!intersects && newSelectedJobIds.includes(jobId) && !isMultiSelectMode) {
-            // If not in multi-select mode (Ctrl/Cmd not held), deselect if not intersected
-            // This handles cases where user drags to deselect
-            // For simplicity, in this implementation, we'll just add to selection
-            // A more complex logic would involve checking if Ctrl/Cmd was held during drag
           }
         }
       })
@@ -360,12 +326,14 @@ export function MainContent({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">全部状态</SelectItem>
-              <SelectItem value="待申请">待申请</SelectItem>
-              <SelectItem value="已投递">已投递</SelectItem>
-              <SelectItem value="一面">一面</SelectItem>
-              <SelectItem value="二面">二面</SelectItem>
-              <SelectItem value="Offer">Offer</SelectItem>
-              <SelectItem value="已结束">已结束</SelectItem>
+              <SelectItem value="待投递">待投递</SelectItem>
+              <SelectItem value="初筛中">初筛中</SelectItem>
+              <SelectItem value="笔试中">笔试中</SelectItem>
+              <SelectItem value="面试中">面试中</SelectItem>
+              <SelectItem value="offer">offer</SelectItem>
+              <SelectItem value="初筛挂">初筛挂</SelectItem>
+              <SelectItem value="笔试挂">笔试挂</SelectItem>
+              <SelectItem value="面试挂">面试挂</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -377,11 +345,16 @@ export function MainContent({
 
         {/* 岗位列表 */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-end justify-between">
             <h3 className="text-lg font-semibold text-gray-900">
               岗位列表 ({filteredJobs.length}/{jobs.length})
             </h3>
-            {searchTerm && <p className="text-sm text-gray-600">搜索 "{searchTerm}" 的结果</p>}
+            <div className="flex items-center space-x-2">
+              <Button variant="ghost" size="sm" onClick={() => setIsMultiSelectMode(!isMultiSelectMode)}>
+                {isMultiSelectMode ? "取消多选" : "多选"}
+              </Button>
+              {searchTerm && <p className="text-sm text-gray-600">搜索 "{searchTerm}" 的结果</p>}
+            </div>
           </div>
 
           {filteredJobs.length === 0 ? (
@@ -422,7 +395,7 @@ export function MainContent({
                   <CardContent className="p-6">
                     <div className="flex items-start justify-between">
                       <div className="flex items-start space-x-3 flex-1">
-                        {(isMultiSelectMode || selectedJobs.includes(job.id)) && (
+                        {isMultiSelectMode && (
                           <Checkbox
                             checked={selectedJobs.includes(job.id)}
                             onCheckedChange={(checked) => handleJobSelect(job.id, checked as boolean)}
@@ -432,7 +405,7 @@ export function MainContent({
                         <div className="flex-1">
                           <div className="flex items-center space-x-3 mb-3">
                             <h4 className="text-lg font-semibold text-gray-900">{job.position_name}</h4>
-                            <Badge className={statusColors[job.status as keyof typeof statusColors]}>
+                            <Badge className={getStatusBadgeClass(job.status)}>
                               {job.status}
                             </Badge>
                           </div>
@@ -477,32 +450,32 @@ export function MainContent({
                         </div>
                       </div>
 
-                      {!(isMultiSelectMode || selectedJobs.includes(job.id)) && (
+                      {!isMultiSelectMode && (
                         <div className="flex flex-row space-x-2 items-center">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setMockInterviewJob(job)
-                            }}
-                            title="模拟面试"
-                          >
-                            <Mic className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleDeleteJob(job.id)
-                            }}
-                            title="删除岗位"
-                            disabled={deletingJobId === job.id}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setMockInterviewJob(job)
+                              }}
+                              title="模拟面试"
+                            >
+                              <Mic className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDeleteJob(job.id)
+                              }}
+                              title="删除岗位"
+                              disabled={deletingJobId === job.id}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
                       )}
                     </div>
                   </CardContent>
@@ -540,7 +513,7 @@ export function MainContent({
       {showBatchImport && <BatchImportDialog folderId={selectedFolder ? String(selectedFolder) : ""} onClose={() => setShowBatchImport(false)} />}
 
       {mockInterviewJob && (
-        <MockInterviewDialog job={mockInterviewJob} onClose={() => setMockInterviewJob(null)} />
+        <MockInterviewDialog job={mockInterviewJob} companyName={companyMap[mockInterviewJob.enterprise_id] || ""} onClose={() => setMockInterviewJob(null)} />
       )}
     </div>
   )

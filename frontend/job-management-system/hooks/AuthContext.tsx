@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from "react"
 import { authAPI, isAuthenticated, getCurrentUser, setUserData, clearUserData } from "@/lib/api"
 
 interface User {
+  id: number // 新增唯一标识
   username: string
   email: string
   phone: string
